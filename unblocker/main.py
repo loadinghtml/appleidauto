@@ -77,7 +77,7 @@ def get_imap_latest_uid():
         return 0
 
 
-def extract_apple_reset_link(raw_email):
+def extract_apple_reset_link(raw_email, target_email=""):
     msg = message_from_bytes(raw_email)
     sender = str(msg.get("From") or "").lower()
     if "apple.com" not in sender:
@@ -96,6 +96,14 @@ def extract_apple_reset_link(raw_email):
         if payload:
             charset = msg.get_content_charset() or "utf-8"
             texts.append(payload.decode(charset, errors="ignore"))
+    expected = (target_email or "").strip().lower()
+    if expected:
+        recipient_headers = " ".join(
+            str(msg.get(h) or "") for h in ("To", "Delivered-To", "X-Original-To", "Envelope-To")
+        ).lower()
+        body_blob = "\n".join(texts).lower()
+        if expected not in recipient_headers and expected not in body_blob:
+            return ""
     pattern = re.compile(r"https://iforgot\.apple\.com/[^\s\"'<>]+", re.I)
     for text in texts:
         cleaned = unescape(text)
@@ -106,7 +114,7 @@ def extract_apple_reset_link(raw_email):
     return ""
 
 
-def fetch_apple_reset_link(since_uid, timeout_seconds=90):
+def fetch_apple_reset_link(since_uid, timeout_seconds=90, target_email=""):
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         try:
@@ -119,7 +127,7 @@ def fetch_apple_reset_link(since_uid, timeout_seconds=90):
                     for uid in reversed(uids[-10:]):
                         f_status, msg_data = client.uid("fetch", str(uid), "(RFC822)")
                         if f_status == "OK" and msg_data and isinstance(msg_data[0], tuple):
-                            link = extract_apple_reset_link(msg_data[0][1])
+                            link = extract_apple_reset_link(msg_data[0][1], target_email=target_email)
                             if link:
                                 return link
             finally:
@@ -918,7 +926,7 @@ class ID:
             return False
         ensure_apple_available()
         logger.info("[email-unlock] 已触发 Apple 发送重置邮件，开始轮询 IMAP 收信")
-        reset_link = fetch_apple_reset_link(since_uid, timeout_seconds=90)
+        reset_link = fetch_apple_reset_link(since_uid, timeout_seconds=90, target_email=self.username)
         if not reset_link:
             logger.warning("[email-unlock] 等待 Apple 重置邮件超时，将回退密保解锁")
             return False

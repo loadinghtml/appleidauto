@@ -12,7 +12,7 @@ from requests import post
 
 VERSION = "11.45.15"
 prefix = "apple-auto_"
-image_name = "loadinghtml/appleid_auto:latest"
+image_name = "loadinghtml/appleidauto:latest"
 parser = argparse.ArgumentParser(description="")
 parser.add_argument("-api_url", help="API URL", required=True)
 parser.add_argument("-api_key", help="API key", required=True)

@@ -2,8 +2,8 @@
 
 此分支存放 Apple ID 自动化管理的后端服务与任务执行器源码，对应两个多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）：
 
-- `backend/`：管理端容器源码（镜像 `loadinghtml/appleauto_backend:latest`），负责同步面板任务并管理任务容器生命周期，包含 `docker-compose.yml`、`.env.example` 与一键安装脚本 `unblocker.sh`。
-- `unblocker/`：任务端容器源码（镜像 `loadinghtml/appleid_auto:latest`），负责通过 Selenium WebDriver 检测账号锁定与二步验证、自动解锁改密，并支持 Apple HTTP 503 熔断与按代理出口隔离的退避冷却。
+- `backend/`：管理端容器源码（镜像 `loadinghtml/appleautobackend:latest`），负责同步面板任务并管理任务容器生命周期，包含 `docker-compose.yml`、`.env.example` 与一键安装脚本 `unblocker.sh`。
+- `unblocker/`：任务端容器源码（镜像 `loadinghtml/appleidauto:latest`），负责通过 Selenium WebDriver 检测账号锁定与二步验证、自动解锁改密，并支持 Apple HTTP 503 熔断与按代理出口隔离的退避冷却。
 - `embed/`：第三方系统（SSPanel-Metron、V2Board）嵌入参考代码。
 
 ## 一键部署（Docker Compose）
@@ -29,8 +29,8 @@ docker compose up -d
 
 ```bash
 # 更新任务端镜像并重建任务容器
-docker pull loadinghtml/appleid_auto:latest
-docker rm -f $(docker ps -aq --filter ancestor=loadinghtml/appleid_auto:latest)
+docker pull loadinghtml/appleidauto:latest
+docker rm -f $(docker ps -aq --filter ancestor=loadinghtml/appleidauto:latest)
 docker compose -f /opt/appleauto/docker-compose.yml restart appleauto
 
 # 重置单个任务容器的 HTTP 503 冷却并立即重试

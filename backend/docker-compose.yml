@@ -1,6 +1,6 @@
 services:
   appleauto:
-    image: loadinghtml/appleauto_backend:latest
+    image: loadinghtml/appleautobackend:latest
     container_name: appleauto
     restart: always
     network_mode: host

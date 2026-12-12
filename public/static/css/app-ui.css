@@ -647,3 +647,90 @@ h1, .h1 {
 .swal2-backdrop-hide {
     animation: none !important;
 }
+
+/* Account management compact table */
+.account-table th,
+.account-table td {
+    vertical-align: middle;
+}
+
+.acct-primary {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.acct-id {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--app-text-muted);
+    background: #f1f5f9;
+    padding: 0.1rem 0.42rem;
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.acct-email {
+    font-weight: 600;
+    color: var(--app-text);
+    word-break: break-all;
+}
+
+.acct-meta {
+    margin-top: 0.3rem;
+    font-size: 0.78rem;
+    color: var(--app-text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    line-height: 1.4;
+}
+
+.acct-status-msg {
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+    color: var(--app-text-muted);
+    line-height: 1.45;
+    max-width: 280px;
+    white-space: normal;
+    word-break: break-word;
+}
+
+.acct-time {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--app-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.acct-schedule {
+    margin-top: 0.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    color: var(--app-text-muted);
+}
+
+.acct-chip {
+    background: #f1f5f9;
+    color: #475569;
+    padding: 0.12rem 0.45rem;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+
+.acct-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    max-width: 210px;
+}
+
+.acct-actions .btn {
+    padding: 0.28rem 0.62rem;
+    font-size: 0.78rem;
+    border-radius: 7px;
+}

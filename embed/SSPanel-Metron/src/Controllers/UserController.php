@@ -475,17 +475,27 @@ class UserController extends BaseController
         }
         if (($metron['shared_account_enable'] ?? false) === true
             && ($entries['show'] ?? false) === true && $canFetch) {
-            $passwords = [];
-            foreach ($this->apple() as $account) {
-                $passwords[strtolower(trim($account['username']))] = $account['password'];
+            $remoteAccounts = [];
+            foreach ((new AppleAuto())->accounts(false) as $account) {
+                $remoteAccounts[strtolower(trim($account['username']))] = $account;
             }
             foreach ($entries as $key => $entry) {
                 if (!is_array($entry) || !is_string($entry['account'] ?? null)
                     || !isset($entry['class']) || $this->user->class < $entry['class']) continue;
                 $name = strtolower(trim($entry['account']));
-                if (isset($passwords[$name])) {
-                    $entries[$key]['passwd'] = $passwords[$name];
+                if (!isset($remoteAccounts[$name])) {
+                    continue;
+                }
+                $remote = $remoteAccounts[$name];
+                if (($remote['status'] ?? false) === true) {
+                    $entries[$key]['passwd'] = $remote['password'];
                     unset($entries[$key]['appleauto_password_error']);
+                } elseif (($remote['account_state'] ?? '') === 'cooldown') {
+                    $tip = 'Apple 限流冷却中，暂未复检';
+                    if (!empty($remote['cooldown_until'])) {
+                        $tip .= '（预计 ' . $remote['cooldown_until'] . ' 恢复）';
+                    }
+                    $entries[$key]['appleauto_password_error'] = $tip;
                 }
             }
         }

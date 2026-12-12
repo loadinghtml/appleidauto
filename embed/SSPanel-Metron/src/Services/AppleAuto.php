@@ -34,6 +34,10 @@ class AppleAuto
                 $accounts[] = [
                     'username' => $account['username'],
                     'password' => $account['password'],
+                    'status' => ($account['status'] ?? false) === true,
+                    'account_state' => is_string($account['account_state'] ?? null) ? $account['account_state'] : '',
+                    'status_label' => is_string($account['status_label'] ?? null) ? $account['status_label'] : '',
+                    'cooldown_until' => is_string($account['cooldown_until'] ?? null) ? $account['cooldown_until'] : null,
                 ];
             }
             return $accounts;

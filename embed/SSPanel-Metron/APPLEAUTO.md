@@ -6,7 +6,8 @@
 
 先部署并配置好 AppleAuto，确认需要分享的账号已启用、检查状态正常，再创建分享页面。
 
-- 启用分享页面，确认未过期。
+- 在分享页编辑中开启 **启用分享API** 开关（可独立关闭普通分享页），并确认未过期。
+- 如希望在 Apple HTTP 503 冷却期间对上次检测正常的账号继续显示密码，请在 AppleAuto 面板 `.env` 设置 `SHARE_COOLDOWN_KEEP_STATUS = true`；否则共享账号页将自动展示“Apple 限流冷却中（预计恢复时间）”。
 - 将面板来源地址加入分享 API 白名单，例如 `https://panel.example.com`。来源包含协议、域名及非默认端口，不含路径。
 - 记录完整的分享 API 地址，例如 `https://apple.example.com/shareapi/分享码`。
 - 如设置了分享密码，将密码 URL 编码后追加到地址末尾：`https://apple.example.com/shareapi/分享码/分享密码`。

@@ -9,6 +9,9 @@ import string
 import time
 import tempfile
 import uuid
+import hashlib
+from email.utils import parsedate_to_datetime
+from functools import wraps
 from json import loads, dumps
 from html import unescape
 from urllib.parse import urlsplit, unquote, parse_qsl
@@ -36,6 +39,160 @@ parser.add_argument("-debug", help="Debug mode", action="store_true")
 args = parser.parse_args()
 
 LOG_CONTEXT = {"run_id": "startup"}
+
+
+class AppleHTTP503(Exception):
+    """A transport failure is not evidence of an invalid or locked account."""
+
+
+def cooldown_state_path():
+    root = os.path.abspath(os.environ.get("APPLEAUTO_ERROR_DIR") or "errors")
+    directory = os.path.join(root, "state")
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    key = hashlib.sha256((str(args.api_url) + "\n" + str(args.taskid)).encode()).hexdigest()[:24]
+    return os.path.join(directory, "cooldown-" + key + ".json")
+
+
+def load_apple_cooldown():
+    state = LOG_CONTEXT.setdefault("cooldown", {})
+    try:
+        with open(cooldown_state_path(), encoding="utf-8") as handle:
+            stored = loads(handle.read(4096))
+        if isinstance(stored, dict) and isinstance(stored.get("until"), (int, float)) and isinstance(stored.get("failures"), int):
+            # State contains timing and counters only; never credentials or proxy URLs.
+            if 0 <= stored["until"] <= time.time() + 7 * 86400 and 0 <= stored["failures"] <= 100:
+                if stored["until"] >= state.get("until", 0):
+                    state.update(until=stored["until"], failures=stored["failures"])
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError):
+        logger.warning("[cooldown] 无法读取冷却记录，保留当前进程中的冷却状态")
+    return state
+
+
+def save_apple_cooldown(state):
+    temporary = None
+    try:
+        destination = cooldown_state_path()
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(destination), delete=False) as handle:
+            temporary = handle.name
+            handle.write(dumps({"until": state.get("until", 0), "failures": state.get("failures", 0)}))
+        os.replace(temporary, destination)
+    except OSError:
+        logger.warning("[cooldown] 冷却记录写入失败，本次仍在内存中执行冷却")
+    finally:
+        if temporary and os.path.exists(temporary):
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def scan_apple_503(entries):
+    requests = LOG_CONTEXT.setdefault("apple_request_metadata", {})
+    messages = []
+    headers = {}
+    for entry in entries:
+        try:
+            message = loads(entry["message"])["message"]
+            messages.append(message)
+            params = message.get("params", {})
+            request_id = params.get("requestId")
+            if message.get("method") == "Network.requestWillBeSent":
+                request = params.get("request", {})
+                requests[request_id] = {"url": request.get("url", ""), "type": params.get("type")}
+            elif message.get("method") == "Network.responseReceivedExtraInfo":
+                headers[request_id] = params.get("headers", {})
+        except (ValueError, KeyError, TypeError):
+            continue
+    if len(requests) > 1000:
+        for key in list(requests)[:-500]:
+            del requests[key]
+    for message in messages:
+        params = message.get("params", {})
+        request_id = params.get("requestId")
+        response = params.get("response", {})
+        if message.get("method") == "Network.responseReceived":
+            resource_type = params.get("type")
+        elif message.get("method") == "Network.responseReceivedExtraInfo":
+            metadata = requests.get(request_id, {})
+            response = {"url": metadata.get("url", ""), "status": params.get("statusCode"), "headers": params.get("headers", {})}
+            resource_type = metadata.get("type")
+        else:
+            continue
+        url = urlsplit(response.get("url", ""))
+        host = url.hostname or ""
+        if (response.get("status") != 503 or not (host == "apple.com" or host.endswith(".apple.com"))
+                or resource_type not in ("Document", "XHR", "Fetch") or url.path.rstrip("/") == "/jslog"):
+            continue
+        if not LOG_CONTEXT.get("apple_503"):
+            path = "/".join("[REDACTED_ID]" if len(part) > 40 or "@" in unquote(part) else part for part in url.path.split("/"))
+            detail = {"status": 503, "host": host, "path": redact_response_text(path), "request_id": request_id}
+            detail.update(capture_509_response(response, request_id, headers.get(request_id)))
+            LOG_CONTEXT["apple_503"] = detail
+            logger.info("[apple-503] Apple 暂时不可用，停止当前任务；本次无法确认账号状态")
+        break
+
+
+def ensure_apple_available():
+    if not LOG_CONTEXT.get("apple_503") and globals().get("driver") is not None:
+        try:
+            entries = read_performance_logs()
+        except (WebDriverException, AttributeError, TypeError, KeyError):
+            entries = []
+        pending = LOG_CONTEXT.setdefault("pending_performance_logs", [])
+        pending.extend(entries)
+        del pending[:-1000]
+        scan_apple_503(entries)
+    if LOG_CONTEXT.get("apple_503"):
+        raise AppleHTTP503("Apple HTTP 503; account state unknown")
+
+
+def apple_operation(function):
+    @wraps(function)
+    def guarded(*arguments, **keywords):
+        ensure_apple_available()
+        try:
+            result = function(*arguments, **keywords)
+        except AppleHTTP503:
+            raise
+        except Exception:
+            ensure_apple_available()
+            raise
+        ensure_apple_available()
+        return result
+    return guarded
+
+
+def guard_apple_driver(web_driver):
+    execute = web_driver.execute
+    def guarded(command, params=None):
+        submission = command in ("get", "goBack", "goForward", "refresh", "clickElement", "submitElement")
+        if command == "sendKeysToElement":
+            text = str((params or {}).get("text", "")) + "".join((params or {}).get("value", []))
+            submission = "\ue006" in text or "\ue007" in text
+        if submission:
+            ensure_apple_available()
+        result = execute(command, params)
+        if submission:
+            ensure_apple_available()
+        return result
+    web_driver.execute = guarded
+
+
+def start_apple_cooldown():
+    state = load_apple_cooldown()
+    failures = min(100, int(state.get("failures", 0)) + 1)
+    seconds = min(3600, 600 * 2 ** min(failures - 1, 3))
+    retry_after = LOG_CONTEXT.get("apple_503", {}).get("response_headers", {}).get("retry-after", "")
+    try:
+        retry_seconds = int(retry_after) if str(retry_after).strip().isdigit() else parsedate_to_datetime(str(retry_after)).timestamp() - time.time()
+        seconds = max(seconds, min(7 * 86400, max(0, int(retry_seconds))))
+    except (ValueError, TypeError, OverflowError):
+        pass
+    state.update(failures=failures, until=time.time() + seconds)
+    save_apple_cooldown(state)
+    return seconds
 
 
 def redact_log_message(message):
@@ -156,6 +313,8 @@ class API:
                 return {"status": False}
 
     def update(self, username, password, status, message):
+        if not LOG_CONTEXT.get("reporting_503"):
+            ensure_apple_available()
         try:
             result = loads(post(f"{self.url}/api/update_account",
                                 verify=True,
@@ -203,6 +362,7 @@ class API:
                 return ""
 
     def report_proxy_error(self, proxy_id):
+        ensure_apple_available()
         try:
             result = loads(
                 post(f"{self.url}/api/report_proxy_error",
@@ -220,6 +380,7 @@ class API:
             return result["status"]
 
     def disable_account(self, username):
+        ensure_apple_available()
         try:
             result = loads(
                 post(f"{self.url}/api/disable_account",
@@ -347,6 +508,7 @@ class ID:
                 return self.answer.get(item)
         return ""
 
+    @apple_operation
     def refresh(self):
         started = time.monotonic()
         logger.info("[page-loading] 开始打开 Apple 密码恢复页面")
@@ -386,6 +548,7 @@ class ID:
             notification(lang_text.seeLog)
             return False
 
+    @apple_operation
     def process_verify(self):
         # Only read the CAPTCHA image, and wait until its data has loaded.
         stage = "image-loading"
@@ -407,6 +570,7 @@ class ID:
                     logger.info("[image-loading] 图片数据已就绪 attempt=%s/2 elapsed=%.2fs", attempt + 1, time.monotonic() - image_started)
                     break
                 except TimeoutException:
+                    ensure_apple_available()
                     if attempt == 1:
                         raise
                     logger.warning("CAPTCHA image did not load in 20 seconds; requesting one new image")
@@ -445,6 +609,7 @@ class ID:
             record_captcha_diagnostics("input-fill", level="info")
             return True
 
+    @apple_operation
     def login(self):
         if not (self.refresh()):
             return False
@@ -469,7 +634,12 @@ class ID:
             return False
         captcha_attempt = 0
         while True:
+            ensure_apple_available()
             captcha_attempt += 1
+            if captcha_attempt > 3:
+                api.update_message(self.username, "验证码连续三次未通过，已停止本次任务，等待下次检测")
+                record_error()
+                return False
             logger.info("[captcha-submit] 开始第 %s 轮验证码处理", captcha_attempt)
             if not self.process_verify():
                 return False
@@ -489,6 +659,7 @@ class ID:
                 return False
             logger.info("[captcha-submit] 页面加载状态已结束 elapsed=%.2fs", time.monotonic() - submit_started)
             record_captcha_diagnostics("submit-response", level="info")
+            ensure_apple_available()
             try:
                 # 验证码错误
                 WebDriverWait(driver, 3).until(EC.presence_of_element_located((By.XPATH,
@@ -530,6 +701,7 @@ class ID:
             record_error()
             return False
 
+    @apple_operation
     def check(self):
         try:
             driver.find_element(By.XPATH,
@@ -547,6 +719,7 @@ class ID:
             logger.info(lang_text.locked)
             return False  # 被锁定
 
+    @apple_operation
     def check_2fa(self):
         try:
             driver.find_element(By.ID, "phoneNumber")
@@ -557,6 +730,7 @@ class ID:
             logger.info(lang_text.twoStepEnabled)
             return True  # 已开启2FA
 
+    @apple_operation
     def unlock_2fa(self):
         try:
             WebDriverWait(driver, 5).until(EC.presence_of_element_located
@@ -587,6 +761,7 @@ class ID:
                     return True
         return False
 
+    @apple_operation
     def unlock(self):
         if not (self.check()):
             try:
@@ -639,6 +814,7 @@ class ID:
                     return self.process_password()
         return True
 
+    @apple_operation
     def login_appleid(self):
         logger.info("开始登录AppleID | Start logging in AppleID")
         self.appleid_login_state = "pending"
@@ -755,6 +931,7 @@ class ID:
         except WebDriverException as error:
             return fail("loading", type(error).__name__)
 
+    @apple_operation
     def delete_devices(self):
         # 需要先登录，不能直接执行
         logger.info(lang_text.startRemoving)
@@ -789,6 +966,7 @@ class ID:
             logger.info(lang_text.finishRemoving)
         return True
 
+    @apple_operation
     def process_dob(self):
         try:
             WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.CLASS_NAME, "date-input")))
@@ -811,6 +989,7 @@ class ID:
                 api.update_message(self.username, lang_text.WrongSecurityAnswer)
                 return False
 
+    @apple_operation
     def process_security_question(self):
         try:
             question_element = WebDriverWait(driver, 5).until(
@@ -847,6 +1026,7 @@ class ID:
             record_error()
             return False
 
+    @apple_operation
     def process_password(self):
         try:
             pwd_input_box = WebDriverWait(driver, 5).until(
@@ -884,6 +1064,7 @@ class ID:
         logger.info("%s（密码已隐藏）", lang_text.passwordUpdated)
         return True
 
+    @apple_operation
     def change_password(self):
         if not self.login():
             return False
@@ -980,23 +1161,32 @@ def setup_driver():
         options.add_argument("--headless")
     if config.browser_proxy != "":
         options.add_argument(f"--proxy-server={config.browser_proxy}")
-    user_agents = [
-        # Windows Chrome
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36',
-        # macOS Chrome
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_4_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36',
-        # Linux Chrome
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36'
-    ]
-    random_index = random.randint(0, len(user_agents) - 1)
-    options.add_argument(f"user-agent={user_agents[random_index]}")
     try:
         if config.webdriver != "local":
             driver = webdriver.Remote(command_executor=config.webdriver, options=options)
         else:
             driver = webdriver.Chrome(options=options)
+        # Read the running browser's version, including remote WebDriver sessions.
+        chrome_version = str(driver.capabilities.get("browserVersion") or driver.capabilities.get("version") or "")
+        if not re.fullmatch(r"\d+(?:\.\d+){1,3}", chrome_version):
+            raise ValueError("WebDriver did not report a valid Chrome version")
+        user_agents = [
+            f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
+            f'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
+            f'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
+            f'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_4_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
+            f'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36'
+        ]
+        user_agent = user_agents[random.randint(0, len(user_agents) - 1)]
+        command = "Network.setUserAgentOverride"
+        parameters = {"userAgent": user_agent}
+        cdp = getattr(driver, "execute_cdp_cmd", None)
+        if callable(cdp):
+            cdp(command, parameters)
+        else:
+            driver.command_executor.add_command("executeCdpCommand", "POST", "/session/$sessionId/goog/cdp/execute")
+            driver.execute("executeCdpCommand", {"cmd": command, "params": parameters})
+        guard_apple_driver(driver)
         # Changing the property of the navigator value for webdriver to undefined
         driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
     except BaseException as e:
@@ -1377,6 +1567,10 @@ def record_captcha_diagnostics(stage, level="error", directory=None):
             result["network_log_error"] = {"type": type(e).__name__, "attribute": getattr(e, "name", None)}
             logger.warning("[network] 性能日志读取失败，继续保存 DOM 诊断 type=%s attribute=%s", type(e).__name__, getattr(e, "name", "-"))
             entries = []
+        entries = LOG_CONTEXT.pop("pending_performance_logs", []) + entries
+        scanner = globals().get("scan_apple_503")
+        if callable(scanner):
+            scanner(entries)
         messages = []
         extra_headers = {}
         for entry in entries:
@@ -1404,7 +1598,11 @@ def record_captcha_diagnostics(stage, level="error", directory=None):
                     if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end >= start:
                         request["duration_ms"] = round((end - start) * 1000)
                     if response.get("status") in (503, 509):
-                        request.update(capture_509_response(response, params.get("requestId"), extra_headers.get(params.get("requestId"))))
+                        latched = LOG_CONTEXT.get("apple_503") or {}
+                        if response.get("status") == 503 and latched.get("request_id") == params.get("requestId"):
+                            request.update({key: latched[key] for key in ("response_headers", "response_body") if key in latched})
+                        else:
+                            request.update(capture_509_response(response, params.get("requestId"), extra_headers.get(params.get("requestId"))))
                     elif request["path"] == "/password/verify/appleid" and isinstance(response.get("status"), (int, float)) and response["status"] >= 400 and params.get("requestId"):
                         try:
                             body = driver.execute_cdp_cmd("Network.getResponseBody", {"requestId": params["requestId"]})
@@ -1443,6 +1641,14 @@ def record_captcha_diagnostics(stage, level="error", directory=None):
 
 
 def record_error():
+    detail = LOG_CONTEXT.get("apple_503")
+    if detail and detail.get("response_body", {}).get("capture_error") and not detail.get("body_capture_retried"):
+        # A response body may not yet be available when its status first arrives.
+        # Retry CDP capture once at archive time; this sends no new HTTP request to Apple.
+        detail["body_capture_retried"] = True
+        captured = capture_509_response({"headers": detail.get("response_headers", {})}, detail.get("request_id"))
+        if not captured.get("response_body", {}).get("capture_error"):
+            detail.update(captured)
     try:
         directory = create_artifact_directory()
     except Exception as e:
@@ -1478,6 +1684,11 @@ def record_error():
         failed.append({"file": "captcha_diagnostics.json", "error": "DiagnosticsUnavailable"})
     context = {"task_id": args.taskid, "run_id": LOG_CONTEXT["run_id"],
                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "saved": saved, "failed": failed}
+    if LOG_CONTEXT.get("apple_503"):
+        context["temporary_failure"] = {key: value for key, value in LOG_CONTEXT["apple_503"].items() if key != "request_id"}
+        context["account_state"] = "unknown"
+        context["cooldown_until"] = LOG_CONTEXT.get("cooldown", {}).get("until")
+        context["temporary_report_accepted"] = LOG_CONTEXT.get("temporary_report_accepted", False)
     try:
         with open(os.path.join(directory, "error_context.json"), "x", encoding="utf-8") as handle:
             handle.write(dumps(context, ensure_ascii=False, indent=2))
@@ -1508,6 +1719,7 @@ def get_ip():
 
 def update_account(username, password):
     global api
+    ensure_apple_available()
     if config.webhook != "" and password != "":
         try:
             post(config.webhook, data={"username": username, "password": password})
@@ -1522,11 +1734,22 @@ def update_account(username, password):
 
 
 def job():
-    global api, config, id
+    global api, config, id, driver
     LOG_CONTEXT["run_id"] = uuid.uuid4().hex[:10]
+    LOG_CONTEXT["apple_503"] = None
+    LOG_CONTEXT["pending_performance_logs"] = []
+    LOG_CONTEXT["apple_request_metadata"] = {}
+    LOG_CONTEXT.pop("reporting_503", None)
+    driver = None
     started = time.monotonic()
     logger.info("[task-start] 开始任务 version=%s", VERSION)
     schedule.clear()
+    remaining = max(0, load_apple_cooldown().get("until", 0) - time.time())
+    if remaining > 0:
+        minutes = max(1, int((remaining + 59) // 60))
+        schedule.every(minutes).minutes.do(job)
+        logger.info("[task-end] success=False outcome=cooldown remaining=%ss next_run=%smin；不启动浏览器、不重复上报", int(remaining), minutes)
+        return
     api = API(args.api_url, args.api_key)
     config_result = api.get_config(args.taskid)
     if not config_result["status"]:
@@ -1552,8 +1775,9 @@ def job():
         api.update_message(id.username, lang_text.failOnCallingWD)
         notification(lang_text.failOnCallingWD)
         job_success = False
-    get_ip()
     try:
+        if driver_result:
+            get_ip()
         if driver_result and id.login():
             origin_password = id.password
             # 检查账号
@@ -1630,13 +1854,38 @@ def job():
         else:
             logger.error(lang_text.missionFailed)
             job_success = False
-    except BaseException:
-        logger.error(lang_text.unknownError)
-        logger.exception("[task-error] 任务异常堆栈")
-        record_error()
-        api.update_message(id.username, lang_text.unknownError)
-        notification(lang_text.unknownError)
+    except AppleHTTP503:
         job_success = False
+    except BaseException:
+        job_success = False
+        try:
+            ensure_apple_available()
+        except AppleHTTP503:
+            pass
+        if not LOG_CONTEXT.get("apple_503"):
+            logger.error(lang_text.unknownError)
+            logger.exception("[task-error] 任务异常堆栈")
+            record_error()
+            try:
+                api.update_message(id.username, lang_text.unknownError)
+                notification(lang_text.unknownError)
+            except AppleHTTP503:
+                pass
+    if LOG_CONTEXT.get("apple_503"):
+        job_success = False
+        seconds = start_apple_cooldown()
+        minutes = max(1, int((seconds + 59) // 60))
+        message = "Apple 暂时不可用（HTTP 503），本次检测未完成，账号状态未确认；已停止当前操作，冷却 %s 分钟后再检测" % minutes
+        LOG_CONTEXT["reporting_503"] = True
+        try:
+            # The legacy API accepts only a boolean task outcome, not an unknown account state.
+            accepted = api.update(id.username, "", False, message)
+            LOG_CONTEXT["temporary_report_accepted"] = bool(accepted)
+            logger.info("[apple-503] 临时失败上报 accepted=%s；不更新密码、不禁用账号或代理", bool(accepted))
+        finally:
+            LOG_CONTEXT.pop("reporting_503", None)
+        record_error()
+        notification(message)
     try:
         driver.quit()
     except BaseException:
@@ -1648,6 +1897,12 @@ def job():
         next_time = config.check_interval if job_success else 5
     else:
         next_time = config.check_interval
+    if LOG_CONTEXT.get("apple_503"):
+        remaining = max(0, LOG_CONTEXT["cooldown"].get("until", 0) - time.time())
+        next_time = max(next_time, max(1, int((remaining + 59) // 60)))
+    elif job_success:
+        LOG_CONTEXT["cooldown"] = {"until": 0, "failures": 0}
+        save_apple_cooldown(LOG_CONTEXT["cooldown"])
     schedule.every(next_time).minutes.do(job)
     logger.info("[task-end] success=%s elapsed=%.2fs next_run=%smin", job_success, time.monotonic() - started, next_time)
     logger.info(lang_text.nextRun(next_time))

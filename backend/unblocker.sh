@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 VERSION="11.45.15"
 BACKEND_IMAGE="loadinghtml/appleidauto-manager:latest"
+UNBLOCKER_IMAGE="loadinghtml/appleidauto-unblocker:latest"
 WEBDRIVER_IMAGE="selenium/standalone-chrome"
 DEFAULT_INSTALL_DIR="/opt/appleauto"
 managed_names=()
@@ -50,7 +51,7 @@ finish() {
     fi
     if [[ -n "$docker_installer" ]]; then rm -f -- "$docker_installer"; fi
     if [[ $result -ne 0 ]]; then
-        printf '安装失败，请检查上方错误 | Installation failed; check the errors above\n' >&2
+        printf '操作失败，请检查上方错误 | Operation failed; check the errors above\n' >&2
     fi
     exit "$result"
 }
@@ -159,100 +160,204 @@ services:
 EOF
 }
 
-printf 'AppleAuto %s (Docker Compose)\n' "$VERSION"
-printf '请选择语言 | Select language\n1.简体中文\n2.English\n3.Vietnamese\n'
-IFS= read -r language || fail '输入已结束 | Input ended unexpectedly'
-[[ "$language" =~ ^[123]$ ]] || fail '语言必须为 1、2 或 3 | Language must be 1, 2 or 3'
+run_update() {
+    local install_dir=${1:-}
+    local compose_file env_file has_webdriver=false latest_unblocker_id=""
+    local task_containers=() c c_img removed_tasks=0
 
-if [[ "$language" == 1 ]]; then
-    read_value "请输入部署目录（默认 $DEFAULT_INSTALL_DIR）" install_dir
-    read_value '请输入 API URL（管理站点 http[s]://域名）' api_url
-    read_value '请输入 API Key' api_key
-    read_value '是否启用自动更新？(y/n，默认 n)' auto_update
-    read_value '请输入任务同步周期（分钟，默认 15）' sync_time
-    read_value '是否部署 Selenium Docker 容器？(y/n，默认 n)' run_webdriver
-else
-    read_value "Enter deploy directory (default $DEFAULT_INSTALL_DIR)" install_dir
-    read_value 'Enter API URL (http[s]://your-management-site)' api_url
-    read_value 'Enter API Key' api_key
-    read_value 'Enable auto update? (y/n, default n)' auto_update
-    read_value 'Task synchronization period (minutes, default 15)' sync_time
-    read_value 'Deploy Selenium Docker container? (y/n, default n)' run_webdriver
-fi
+    docker info >/dev/null 2>&1 || fail 'Docker 服务不可用或当前用户无权访问 | Docker daemon unavailable or permission denied'
+    detect_compose
 
-install_dir=${install_dir:-$DEFAULT_INSTALL_DIR}
-[[ "$api_url" =~ ^https?://[^/?#[:space:]]+(/[^?#[:space:]]*)?$ ]] || fail 'API URL 格式无效 | Invalid API URL'
-while [[ "$api_url" == */ ]]; do api_url=${api_url%/}; done
-[[ -n "$api_key" ]] || fail 'API Key 不能为空 | API Key cannot be empty'
-sync_time=${sync_time:-15}
-[[ "$sync_time" =~ ^[1-9][0-9]*$ ]] || fail '同步周期必须为正整数 | Synchronization period must be a positive integer'
-auto_update=${auto_update,,}
-run_webdriver=${run_webdriver,,}
-[[ "$auto_update" == y || "$auto_update" == n || -z "$auto_update" ]] || fail '自动更新请输入 y/n | Auto update must be y/n'
-[[ "$run_webdriver" == y || "$run_webdriver" == n || -z "$run_webdriver" ]] || fail '部署 Selenium 请输入 y/n | Selenium selection must be y/n'
-enable_auto_update=False
-if [[ "$auto_update" == y ]]; then enable_auto_update=True; fi
-
-webdriver_port=4444
-webdriver_max_session=10
-if [[ "$run_webdriver" == y ]]; then
-    read_value 'Selenium 运行端口 | Selenium port (default 4444)' webdriver_port
-    read_value 'Selenium 最大会话数 | Maximum sessions (default 10)' webdriver_max_session
-    webdriver_port=${webdriver_port:-4444}
-    webdriver_max_session=${webdriver_max_session:-10}
-    [[ "$webdriver_port" =~ ^[0-9]{1,5}$ ]] || fail '端口必须为 1—65535 | Port must be 1-65535'
-    webdriver_port=$((10#$webdriver_port))
-    ((webdriver_port >= 1 && webdriver_port <= 65535)) || fail '端口必须为 1—65535 | Port must be 1-65535'
-    [[ "$webdriver_max_session" =~ ^[1-9][0-9]*$ ]] || fail '最大会话数必须为正整数 | Maximum sessions must be a positive integer'
-fi
-
-if ! command -v docker >/dev/null 2>&1; then
-    command -v curl >/dev/null 2>&1 || fail '请先安装 curl | Install curl first'
-    docker_installer=$(mktemp)
-    curl -fsSL https://get.docker.com -o "$docker_installer"
-    bash "$docker_installer"
-    if command -v systemctl >/dev/null 2>&1; then systemctl enable --now docker; fi
-fi
-docker info >/dev/null 2>&1 || fail 'Docker 服务不可用或当前用户无权访问 | Docker daemon unavailable or permission denied'
-detect_compose
-
-mkdir -p "$install_dir"
-compose_file="$install_dir/docker-compose.yml"
-env_file="$install_dir/.env"
-write_env_file "$env_file"
-write_compose_file "$compose_file"
-
-compose_args=(-f "$compose_file" --env-file "$env_file")
-if [[ "$run_webdriver" == y ]]; then
-    compose_args+=(--profile webdriver)
-fi
-
-# Pull every required image before touching the current containers.
-"${COMPOSE_CMD[@]}" "${compose_args[@]}" pull
-
-# Safely back up legacy non-compose containers to avoid name conflicts and allow rollback.
-if [[ "$run_webdriver" == y ]]; then
-    backup_legacy_container webdriver
-fi
-backup_legacy_container appleauto
-
-"${COMPOSE_CMD[@]}" "${compose_args[@]}" up -d --remove-orphans
-
-if [[ "$run_webdriver" == y ]]; then
-    verify_container_healthy webdriver
-    printf 'WebDriver 容器已启动 | WebDriver container started\n'
-fi
-verify_container_healthy appleauto
-
-committed=true
-for backup in "${backup_names[@]}"; do
-    if [[ -n "$backup" ]]; then
-        docker rm "$backup" >/dev/null || printf '旧容器备份未清理 | Backup retained: %s\n' "$backup" >&2
+    if [[ -z "$install_dir" ]]; then
+        if [[ -t 0 ]]; then
+            read_value "请输入部署目录（默认 $DEFAULT_INSTALL_DIR）| Enter deploy directory (default $DEFAULT_INSTALL_DIR)" install_dir
+        fi
+        install_dir=${install_dir:-$DEFAULT_INSTALL_DIR}
     fi
-done
 
-printf 'AppleAuto %s 安装完成，Compose 服务已启动 | Installation completed\n' "$VERSION"
-printf '配置目录 | Directory: %s\n' "$install_dir"
-printf '停止 | Stop: cd %s && %s down\n' "$install_dir" "${COMPOSE_CMD[*]}"
-printf '重启 | Restart: cd %s && %s restart\n' "$install_dir" "${COMPOSE_CMD[*]}"
-printf '日志 | Logs: cd %s && %s logs -f appleauto\n' "$install_dir" "${COMPOSE_CMD[*]}"
+    compose_file="$install_dir/docker-compose.yml"
+    env_file="$install_dir/.env"
+    [[ -f "$compose_file" ]] || fail "未找到 Compose 文件 | Compose file not found: $compose_file"
+    [[ -f "$env_file" ]] || fail "未找到环境配置文件 | Env file not found: $env_file"
+
+    if container_exists webdriver; then
+        has_webdriver=true
+    fi
+
+    local compose_args=(-f "$compose_file" --env-file "$env_file")
+    if [[ "$has_webdriver" == true ]]; then
+        compose_args+=(--profile webdriver)
+    fi
+
+    printf '正在拉取最新管理端与依赖镜像 | Pulling latest Compose images...\n'
+    "${COMPOSE_CMD[@]}" "${compose_args[@]}" pull
+
+    printf '正在拉取最新任务端镜像 | Pulling latest unblocker image: %s\n' "$UNBLOCKER_IMAGE"
+    docker pull "$UNBLOCKER_IMAGE"
+    latest_unblocker_id=$(docker image inspect -f '{{.Id}}' "$UNBLOCKER_IMAGE" 2>/dev/null || true)
+
+    printf '正在重建并启动 Compose 服务 | Updating Compose services...\n'
+    "${COMPOSE_CMD[@]}" "${compose_args[@]}" up -d
+
+    if [[ "$has_webdriver" == true ]]; then
+        verify_container_healthy webdriver
+        printf 'WebDriver 容器已更新并运行 | WebDriver container updated\n'
+    fi
+    verify_container_healthy appleauto
+
+    # Recreate task containers still running an outdated unblocker image.
+    mapfile -t task_containers < <(docker ps -a --filter "name=^/apple-auto_" --format '{{.Names}}' 2>/dev/null || true)
+    if [[ ${#task_containers[@]} -gt 0 && -n "$latest_unblocker_id" ]]; then
+        for c in "${task_containers[@]}"; do
+            [[ -n "$c" ]] || continue
+            c_img=$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null || true)
+            if [[ -n "$c_img" && "$c_img" != "$latest_unblocker_id" ]]; then
+                printf '正在移除旧镜像任务容器 | Removing outdated task container: %s\n' "$c"
+                docker rm -f "$c" >/dev/null || true
+                removed_tasks=$((removed_tasks + 1))
+            fi
+        done
+    fi
+
+    if ((removed_tasks > 0)); then
+        printf '已清理 %d 个旧任务容器，正在重启管理端以立即拉起新任务容器 | Restarting manager...\n' "$removed_tasks"
+        docker restart appleauto >/dev/null
+        verify_container_healthy appleauto
+    fi
+
+    docker image prune -f >/dev/null 2>&1 || true
+    committed=true
+    printf 'AppleIDAuto 更新完成 | Update completed!\n'
+    printf '配置目录 | Directory: %s\n' "$install_dir"
+    printf '查看日志 | Logs: cd %s && %s logs -f appleauto\n' "$install_dir" "${COMPOSE_CMD[*]}"
+}
+
+run_install() {
+    printf '请选择语言 | Select language\n1.简体中文\n2.English\n3.Vietnamese\n'
+    IFS= read -r language || fail '输入已结束 | Input ended unexpectedly'
+    [[ "$language" =~ ^[123]$ ]] || fail '语言必须为 1、2 或 3 | Language must be 1, 2 or 3'
+
+    if [[ "$language" == 1 ]]; then
+        read_value "请输入部署目录（默认 $DEFAULT_INSTALL_DIR）" install_dir
+        read_value '请输入 API URL（管理站点 http[s]://域名）' api_url
+        read_value '请输入 API Key' api_key
+        read_value '是否启用自动更新？(y/n，默认 n)' auto_update
+        read_value '请输入任务同步周期（分钟，默认 15）' sync_time
+        read_value '是否部署 Selenium Docker 容器？(y/n，默认 n)' run_webdriver
+    else
+        read_value "Enter deploy directory (default $DEFAULT_INSTALL_DIR)" install_dir
+        read_value 'Enter API URL (http[s]://your-management-site)' api_url
+        read_value 'Enter API Key' api_key
+        read_value 'Enable auto update? (y/n, default n)' auto_update
+        read_value 'Task synchronization period (minutes, default 15)' sync_time
+        read_value 'Deploy Selenium Docker container? (y/n, default n)' run_webdriver
+    fi
+
+    install_dir=${install_dir:-$DEFAULT_INSTALL_DIR}
+    [[ "$api_url" =~ ^https?://[^/?#[:space:]]+(/[^?#[:space:]]*)?$ ]] || fail 'API URL 格式无效 | Invalid API URL'
+    while [[ "$api_url" == */ ]]; do api_url=${api_url%/}; done
+    [[ -n "$api_key" ]] || fail 'API Key 不能为空 | API Key cannot be empty'
+    sync_time=${sync_time:-15}
+    [[ "$sync_time" =~ ^[1-9][0-9]*$ ]] || fail '同步周期必须为正整数 | Synchronization period must be a positive integer'
+    auto_update=${auto_update,,}
+    run_webdriver=${run_webdriver,,}
+    [[ "$auto_update" == y || "$auto_update" == n || -z "$auto_update" ]] || fail '自动更新请输入 y/n | Auto update must be y/n'
+    [[ "$run_webdriver" == y || "$run_webdriver" == n || -z "$run_webdriver" ]] || fail '部署 Selenium 请输入 y/n | Selenium selection must be y/n'
+    enable_auto_update=False
+    if [[ "$auto_update" == y ]]; then enable_auto_update=True; fi
+
+    webdriver_port=4444
+    webdriver_max_session=10
+    if [[ "$run_webdriver" == y ]]; then
+        read_value 'Selenium 运行端口 | Selenium port (default 4444)' webdriver_port
+        read_value 'Selenium 最大会话数 | Maximum sessions (default 10)' webdriver_max_session
+        webdriver_port=${webdriver_port:-4444}
+        webdriver_max_session=${webdriver_max_session:-10}
+        [[ "$webdriver_port" =~ ^[0-9]{1,5}$ ]] || fail '端口必须为 1—65535 | Port must be 1-65535'
+        webdriver_port=$((10#$webdriver_port))
+        ((webdriver_port >= 1 && webdriver_port <= 65535)) || fail '端口必须为 1—65535 | Port must be 1-65535'
+        [[ "$webdriver_max_session" =~ ^[1-9][0-9]*$ ]] || fail '最大会话数必须为正整数 | Maximum sessions must be a positive integer'
+    fi
+
+    if ! command -v docker >/dev/null 2>&1; then
+        command -v curl >/dev/null 2>&1 || fail '请先安装 curl | Install curl first'
+        docker_installer=$(mktemp)
+        curl -fsSL https://get.docker.com -o "$docker_installer"
+        bash "$docker_installer"
+        if command -v systemctl >/dev/null 2>&1; then systemctl enable --now docker; fi
+    fi
+    docker info >/dev/null 2>&1 || fail 'Docker 服务不可用或当前用户无权访问 | Docker daemon unavailable or permission denied'
+    detect_compose
+
+    mkdir -p "$install_dir"
+    compose_file="$install_dir/docker-compose.yml"
+    env_file="$install_dir/.env"
+    write_env_file "$env_file"
+    write_compose_file "$compose_file"
+
+    compose_args=(-f "$compose_file" --env-file "$env_file")
+    if [[ "$run_webdriver" == y ]]; then
+        compose_args+=(--profile webdriver)
+    fi
+
+    # Pull every required image before touching the current containers.
+    "${COMPOSE_CMD[@]}" "${compose_args[@]}" pull
+
+    # Safely back up legacy non-compose containers to avoid name conflicts and allow rollback.
+    if [[ "$run_webdriver" == y ]]; then
+        backup_legacy_container webdriver
+    fi
+    backup_legacy_container appleauto
+
+    "${COMPOSE_CMD[@]}" "${compose_args[@]}" up -d --remove-orphans
+
+    if [[ "$run_webdriver" == y ]]; then
+        verify_container_healthy webdriver
+        printf 'WebDriver 容器已启动 | WebDriver container started\n'
+    fi
+    verify_container_healthy appleauto
+
+    committed=true
+    for backup in "${backup_names[@]}"; do
+        if [[ -n "$backup" ]]; then
+            docker rm "$backup" >/dev/null || printf '旧容器备份未清理 | Backup retained: %s\n' "$backup" >&2
+        fi
+    done
+
+    printf 'AppleIDAuto %s 安装完成，Compose 服务已启动 | Installation completed\n' "$VERSION"
+    printf '配置目录 | Directory: %s\n' "$install_dir"
+    printf '一键更新 | Update: bash %s update %s\n' "$0" "$install_dir"
+    printf '停止 | Stop: cd %s && %s down\n' "$install_dir" "${COMPOSE_CMD[*]}"
+    printf '重启 | Restart: cd %s && %s restart\n' "$install_dir" "${COMPOSE_CMD[*]}"
+    printf '日志 | Logs: cd %s && %s logs -f appleauto\n' "$install_dir" "${COMPOSE_CMD[*]}"
+}
+
+printf 'AppleIDAuto %s (Docker Compose)\n' "$VERSION"
+
+case "${1:-}" in
+    update|--update|-u)
+        run_update "${2:-}"
+        ;;
+    install|--install|-i)
+        run_install
+        ;;
+    -h|--help|help)
+        printf '用法 | Usage:\n'
+        printf '  %s                  交互菜单（安装 / 更新）\n' "$0"
+        printf '  %s install          安装或重新配置\n' "$0"
+        printf '  %s update [目录]    一键更新镜像与容器（默认 %s）\n' "$0" "$DEFAULT_INSTALL_DIR"
+        committed=true
+        ;;
+    "")
+        printf '请选择操作 | Select action\n1.安装 / 重新配置 | Install or reconfigure\n2.一键更新镜像与容器 | Update images & containers\n'
+        IFS= read -r action || fail '输入已结束 | Input ended unexpectedly'
+        case "$action" in
+            1) run_install ;;
+            2) run_update ;;
+            *) fail '选项必须为 1 或 2 | Action must be 1 or 2' ;;
+        esac
+        ;;
+    *)
+        fail "未知参数 | Unknown argument: $1 (use --help)"
+        ;;
+esac

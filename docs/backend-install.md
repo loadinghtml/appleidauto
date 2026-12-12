@@ -1,8 +1,8 @@
 # 后端部署与镜像构建指南（`backend` 分支）
 
 后端由两部分 Docker 容器组成：
-- **`appleauto`（管理端，`loadinghtml/appleidauto-manager:latest`）**：定时从面板同步任务列表，负责创建、重启、清理任务容器。
-- **`unblocker`（任务端，`loadinghtml/appleidauto-unblocker:latest`）**：每个账号对应一个独立容器（如 `apple-auto_1`），通过 Selenium WebDriver 执行检测、解锁与关闭二步验证。
+- **`appleauto`（管理端，`ghcr.io/loadinghtml/appleidauto-manager:latest`）**：定时从面板同步任务列表，负责创建、重启、清理任务容器。
+- **`unblocker`（任务端，`ghcr.io/loadinghtml/appleidauto-unblocker:latest`）**：每个账号对应一个独立容器（如 `apple-auto_1`），通过 Selenium WebDriver 执行检测、解锁与关闭二步验证。
 
 ## 方式一：一键安装脚本（Docker Compose）
 
@@ -41,8 +41,9 @@ docker compose --profile webdriver up -d
 在仓库页面进入 **Actions → Build AppleIDAuto Images → Run workflow**：
 - `target` 下拉选项支持按需构建：
   - `both`：同时编译并推送 `unblocker` 和 `manager`
-  - `unblocker`：仅编译推送任务端 `loadinghtml/appleidauto-unblocker:latest`
-  - `manager`：仅编译推送管理端 `loadinghtml/appleidauto-manager:latest`
+  - `unblocker`：仅编译推送任务端 `ghcr.io/loadinghtml/appleidauto-unblocker:latest`
+  - `manager`：仅编译推送管理端 `ghcr.io/loadinghtml/appleidauto-manager:latest`
+  - `prune`：不编译，直接清理 GHCR 上的历史无标签旧镜像
 - `diagnostic_logs`：是否开启任务端详细诊断日志（生产排障时可临时开启）。
 
 ## 后端更新与日常运维
@@ -68,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleidauto/backend/bac
 cd /opt/appleauto && docker compose pull && docker compose up -d
 
 # 更新任务端镜像并重建任务容器
-docker pull loadinghtml/appleidauto-unblocker:latest
+docker pull ghcr.io/loadinghtml/appleidauto-unblocker:latest
 docker rm -f $(docker ps -aq --filter name=^/apple-auto_)
 docker compose -f /opt/appleauto/docker-compose.yml restart appleauto
 

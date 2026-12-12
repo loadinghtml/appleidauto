@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: appleidauto-docker-images
@@ -28,7 +29,7 @@ concurrency:
 
 jobs:
   build-and-push:
-    name: Build & prune images (${{ inputs.target || 'both' }})
+    name: Build & prune GHCR images (${{ inputs.target || 'both' }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -51,12 +52,13 @@ jobs:
         if: ${{ inputs.target != 'prune' }}
         uses: docker/setup-buildx-action@v4
 
-      - name: Login to Docker Hub
+      - name: Login to GitHub Container Registry (GHCR)
         if: ${{ inputs.target != 'prune' }}
         uses: docker/login-action@v4
         with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure task image diagnostic logging
         if: ${{ inputs.target == 'both' || inputs.target == 'unblocker' }}
@@ -79,7 +81,9 @@ jobs:
           push: true
           provenance: false
           sbom: false
-          tags: loadinghtml/appleidauto-unblocker:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/loadinghtml/appleidauto
+          tags: ghcr.io/loadinghtml/appleidauto-unblocker:latest
           cache-from: type=gha,scope=appleauto-unblocker
           cache-to: type=gha,mode=max,scope=appleauto-unblocker
 
@@ -93,115 +97,87 @@ jobs:
           push: true
           provenance: false
           sbom: false
-          tags: loadinghtml/appleidauto-manager:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/loadinghtml/appleidauto
+          tags: ghcr.io/loadinghtml/appleidauto-manager:latest
           cache-from: type=gha,scope=appleauto-manager
           cache-to: type=gha,mode=max,scope=appleauto-manager
 
-      - name: Prune untagged digests and non-latest tags on Docker Hub
+      - name: Prune untagged old versions on GHCR
         shell: bash
         env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
           TARGET: ${{ inputs.target || 'both' }}
         run: |
           set -uo pipefail
-          hub_jwt=$(curl -sS -X POST "https://hub.docker.com/v2/users/login/" \
-            -H "Content-Type: application/json" \
-            -d "$(jq -nc --arg u "$DOCKER_USERNAME" --arg p "$DOCKER_PASSWORD" '{username:$u,password:$p}')" \
-            | jq -r '.token // empty' || true)
-          if [[ -z "$hub_jwt" ]]; then
-            echo "无法登录 Docker Hub API（请检查 DOCKER_USERNAME / DOCKER_PASSWORD）"
-            exit 0
-          fi
 
-          prune_repo() {
-            local repo=$1
-            local ns="${repo%%/*}"
-            local name="${repo#*/}"
-            local reg_token headers body keep_file code
+          prune_ghcr_pkg() {
+            local pkg=$1
+            local owner_lc="${OWNER,,}"
+            local keep_file headers body reg_token code
             keep_file=$(mktemp)
             headers=$(mktemp)
             body=$(mktemp)
 
-            # 1. Remove any non-latest tags
-            local extra_tags
-            extra_tags=$(curl -sS -H "Authorization: Bearer ${hub_jwt}" \
-              "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/tags?page_size=100" \
-              | jq -r '.results[]?.name | select(. != "latest")' || true)
-            for tag in $extra_tags; do
-              code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
-                -H "Authorization: Bearer ${hub_jwt}" \
-                "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/tags/${tag}" || true)
-              echo "[$repo] 删除非 latest 标签 ${tag} -> HTTP ${code}"
-            done
-
-            # 2. Collect latest main digest & multi-arch child digests to protect them
-            reg_token=$(curl -sS -u "${DOCKER_USERNAME}:${DOCKER_PASSWORD}" \
-              "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" \
+            # 1. Fetch current latest main digest & multi-arch child digests to protect them
+            reg_token=$(curl -sS -u "${OWNER}:${GH_TOKEN}" \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${owner_lc}/${pkg}:pull" \
               | jq -r '.token // empty' || true)
             if [[ -n "$reg_token" ]]; then
               code=$(curl -sS -D "$headers" -o "$body" -w '%{http_code}' \
                 -H "Authorization: Bearer ${reg_token}" \
                 -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
-                "https://registry-1.docker.io/v2/${repo}/manifests/latest" || true)
+                "https://ghcr.io/v2/${owner_lc}/${pkg}/manifests/latest" || true)
               if [[ "$code" == "200" ]]; then
                 grep -i '^docker-content-digest:' "$headers" | tr -d '\r' | awk '{print $2}' | head -n 1 >> "$keep_file" || true
                 jq -r '.manifests[]?.digest // empty' "$body" >> "$keep_file" 2>/dev/null || true
                 sort -u -o "$keep_file" "$keep_file"
-                echo "[$repo] 受保护的 latest 相关 digest 共 $(wc -l < "$keep_file") 个"
+                echo "[$pkg] 受保护的 latest 相关 digest 共 $(wc -l < "$keep_file") 个"
+              else
+                echo "[$pkg] 未找到 latest（HTTP ${code}），跳过清理以防误删"
+                rm -f "$keep_file" "$headers" "$body"
+                return 0
               fi
             fi
 
-            # 3. List untagged images and collect digests not referenced by latest
-            local img_body img_code manifests_json="[]" all_digests
-            img_body=$(mktemp)
-            img_code=$(curl -sS -o "$img_body" -w '%{http_code}' \
-              -H "Authorization: Bearer ${hub_jwt}" \
-              "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/images?currently_tagged=false&page_size=100" || true)
-            if [[ "$img_code" != "200" ]]; then
-              echo "[$repo] 查询无标签镜像失败 HTTP ${img_code}: $(head -c 300 "$img_body")"
-              rm -f "$img_body" "$keep_file" "$headers" "$body"
+            # 2. List all package versions via GitHub Packages API and delete untagged old ones
+            local vers_body vers_code deleted=0
+            vers_body=$(mktemp)
+            vers_code=$(curl -sS -o "$vers_body" -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/users/${OWNER}/packages/container/${pkg}/versions?per_page=100" || true)
+            if [[ "$vers_code" != "200" ]]; then
+              echo "[$pkg] 获取 GHCR 版本列表返回 HTTP ${vers_code}: $(head -c 200 "$vers_body")"
+              rm -f "$vers_body" "$keep_file" "$headers" "$body"
               return 0
             fi
-            all_digests=$(jq -r '.results[]? | select(((.tags // []) | length) == 0) | .digest // empty' "$img_body" 2>/dev/null || true)
-            echo "[$repo] Hub API 返回无标签镜像候选数: $(grep -c '^sha256:' <<< "$all_digests" || true)"
-            rm -f "$img_body"
 
-            for digest in $all_digests; do
-              [[ -n "$digest" ]] || continue
-              if grep -Fxq "$digest" "$keep_file"; then
+            while IFS=$'\t' read -r vid vdigest; do
+              [[ -n "$vid" && -n "$vdigest" ]] || continue
+              if grep -Fxq "$vdigest" "$keep_file"; then
                 continue
               fi
-              manifests_json=$(jq -c --arg r "$name" --arg d "$digest" '. + [{repository: $r, digest: $d}]' <<< "$manifests_json")
-            done
-
-            local del_count
-            del_count=$(jq 'length' <<< "$manifests_json")
-            if ((del_count == 0)); then
-              echo "[$repo] 没有需要清理的无标签旧镜像"
-            else
-              local del_body del_resp
-              del_body=$(mktemp)
-              code=$(curl -sS -o "$del_body" -w '%{http_code}' -X POST \
-                -H "Authorization: Bearer ${hub_jwt}" \
-                -H "Content-Type: application/json" \
-                -d "$(jq -nc --argjson m "$manifests_json" '{dry_run:false,ignore_warnings:[{warning:"is_active"}],manifests:$m}')" \
-                "https://hub.docker.com/v2/namespaces/${ns}/delete-images" || true)
-              del_resp=$(cat "$del_body")
-              rm -f "$del_body"
-              if [[ "$code" == "200" || "$code" == "202" ]]; then
-                echo "[$repo] 已清理 ${del_count} 个无标签旧镜像: ${del_resp}"
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/users/${OWNER}/packages/container/${pkg}/versions/${vid}" || true)
+              if [[ "$code" == "204" || "$code" == "200" ]]; then
+                echo "[$pkg] 已彻底删除旧版本 id=${vid} (${vdigest})"
+                deleted=$((deleted + 1))
               else
-                echo "[$repo] Hub delete-images 返回 HTTP ${code}（请确认 DOCKER_PASSWORD 具备 Read,Write,Delete 权限）: ${del_resp}"
+                echo "[$pkg] 删除旧版本 id=${vid} 返回 HTTP ${code}"
               fi
-            fi
+            done < <(jq -r '.[]? | select(((.metadata.container.tags // []) | length) == 0) | "\(.id)\t\(.name)"' "$vers_body" 2>/dev/null || true)
 
-            rm -f "$keep_file" "$headers" "$body"
+            echo "[$pkg] 清理完成，共删除 ${deleted} 个旧版本"
+            rm -f "$vers_body" "$keep_file" "$headers" "$body"
           }
 
           if [[ "$TARGET" == "both" || "$TARGET" == "unblocker" || "$TARGET" == "prune" ]]; then
-            prune_repo "loadinghtml/appleidauto-unblocker"
+            prune_ghcr_pkg "appleidauto-unblocker"
           fi
           if [[ "$TARGET" == "both" || "$TARGET" == "manager" || "$TARGET" == "prune" ]]; then
-            prune_repo "loadinghtml/appleidauto-manager"
+            prune_ghcr_pkg "appleidauto-manager"
           fi

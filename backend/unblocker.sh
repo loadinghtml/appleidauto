@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 VERSION="11.45.15"
-BACKEND_IMAGE="loadinghtml/appleautobackend:latest"
+BACKEND_IMAGE="loadinghtml/appleidauto-manager:latest"
 WEBDRIVER_IMAGE="selenium/standalone-chrome"
 DEFAULT_INSTALL_DIR="/opt/appleauto"
 managed_names=()
@@ -119,7 +119,7 @@ write_compose_file() {
     cat >"$compose_file" <<'EOF'
 services:
   appleauto:
-    image: loadinghtml/appleautobackend:latest
+    image: loadinghtml/appleidauto-manager:latest
     container_name: appleauto
     restart: always
     network_mode: host

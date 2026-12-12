@@ -158,6 +158,21 @@ class local_docker:
         else:
             logger.info(f"重启容器{id}成功")
 
+    def reset_cooldown_docker(self, id):
+        try:
+            if int(id) not in self.local_list:
+                return self.sync()
+            container = client.containers.get(f"{prefix}{id}")
+            container.reload()
+            if container.status == "running":
+                container.exec_run(["rm", "-rf", "/app/errors/state"])
+            container.restart(timeout=0)
+        except Exception as e:
+            logger.error(f"重置容器{id}冷却失败")
+            logger.error(e)
+        else:
+            logger.info(f"重置容器{id}冷却并重启成功")
+
     def get_remote_list(self):
         result_list = self.api.get_task_list()
         if result_list is None or result_list is False:
@@ -284,6 +299,15 @@ def start_app(ip, port, token):
         thread_remove_task = threading.Thread(target=Local.restart_docker, args=(request.form['id'],))
         thread_remove_task.start()
         data = {'status': True, 'msg': '重启成功'}
+        json_data = dumps(data).encode('utf-8')
+        return app.response_class(json_data, mimetype='application/json')
+
+    @app.route('/resetCooldown', methods=['POST'])
+    def reset_cooldown():
+        logging.info("收到重置冷却请求")
+        thread_reset = threading.Thread(target=Local.reset_cooldown_docker, args=(request.form['id'],))
+        thread_reset.start()
+        data = {'status': True, 'msg': '冷却重置成功'}
         json_data = dumps(data).encode('utf-8')
         return app.response_class(json_data, mimetype='application/json')
 

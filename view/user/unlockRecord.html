@@ -3,36 +3,50 @@
 <title>任务记录</title>
 <div class="container" style="padding-top:28px;">
     <div class="col-md-12 center-block" style="float: none;">
-        <h1>任务记录</h1>
-        <div class="table-responsive" style="margin-top: 13px;">
-            <table class="table table-striped table-nowrap">
+        <div class="page-header-bar">
+            <h1>任务记录</h1>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-striped account-table">
                 <thead>
                 <tr>
-                    <th>ID</th>
-                    <th>用户名</th>
-                    <th>类型</th>
-                    <th>状态</th>
-                    <th>日志</th>
-                    <th>IP</th>
-                    <th>时间</th>
+                    <th style="min-width: 220px;">账号与来源</th>
+                    <th style="min-width: 240px;">执行结果</th>
+                    <th style="min-width: 145px;">出口 IP</th>
+                    <th style="min-width: 155px;">执行时间</th>
                 </tr>
                 </thead>
                 <tbody>
                 {if $unlockRecords->isEmpty()}
                 <tr>
-                    <td class="text-center" colspan="7">暂无数据</td>
+                    <td class="text-center text-muted py-4" colspan="4">暂无数据</td>
                 </tr>
                 {/if}
                 {volist name="unlockRecords" id="record"}
-                {php}$recordMeta = record_status_meta($record);{/php}
+                {php}
+                    $recordMeta = record_status_meta($record);
+                    $typeRaw = strtolower((string)$record['type']);
+                    $typeLabel = $typeRaw === 'backend' ? '自动任务' : ($typeRaw === 'manual' ? '手动解锁' : $record['type']);
+                    $typeClass = $typeRaw === 'backend' ? 'bg-blue-lt' : 'bg-purple-lt';
+                {/php}
                 <tr>
-                    <td>{$record['id']}</td>
-                    <td>{$record['username']}</td>
-                    <td>{$record['type']}</td>
-                    <td><span class="badge {$recordMeta.badge_class}">{$recordMeta.label}</span></td>
-                    <td style="white-space: normal; min-width: 220px;">{$record['message']}</td>
-                    <td>{$record['ip']}</td>
-                    <td>{$record['time']}</td>
+                    <td>
+                        <div class="acct-primary">
+                            <span class="acct-id">#{$record['id']}</span>
+                            <span class="acct-email">{$record['username']}</span>
+                            <span class="badge {$typeClass}">{$typeLabel}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div>
+                            <span class="badge {$recordMeta.badge_class}">{$recordMeta.label}</span>
+                        </div>
+                        {if !empty($record['message']) && $record['message'] != $recordMeta.label}
+                        <div class="acct-status-msg">{$record['message']}</div>
+                        {/if}
+                    </td>
+                    <td><span class="acct-time">{$record['ip'] ? $record['ip'] : '-'}</span></td>
+                    <td><span class="acct-time">{$record['time']}</span></td>
                 </tr>
                 {/volist}
                 </tbody>

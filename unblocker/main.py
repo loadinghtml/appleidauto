@@ -448,6 +448,9 @@ class API:
             payload["proxy_id"] = proxy_id
         if appstore_disabled is not None:
             payload["appstore_disabled"] = "1" if appstore_disabled else "0"
+        exit_ip = str(LOG_CONTEXT.get("exit_ip") or "").strip()
+        if exit_ip:
+            payload["ip"] = exit_ip
         try:
             result = loads(post(f"{self.url}/api/update_account",
                                 verify=True,
@@ -1909,6 +1912,7 @@ def get_ip():
             response = get(url, proxies=proxies, headers=headers, timeout=5)
             ip_address = response.text.strip()
             if response.status_code == 200 and ip_address:
+                LOG_CONTEXT["exit_ip"] = ip_address
                 logger.info(f"IP: {ip_address}")
                 return ip_address
         except BaseException:
@@ -1961,6 +1965,7 @@ def update_account(username, password):
 def job():
     global api, config, id, driver
     LOG_CONTEXT["run_id"] = uuid.uuid4().hex[:10]
+    LOG_CONTEXT["exit_ip"] = ""
     LOG_CONTEXT["apple_503"] = None
     LOG_CONTEXT["pending_performance_logs"] = []
     LOG_CONTEXT["apple_request_metadata"] = {}

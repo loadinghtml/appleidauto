@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "选择要构建的镜像（both=全部，unblocker=仅任务端，manager=仅管理端）"
+        description: "选择操作（both=编译全部，unblocker=仅任务端，manager=仅管理端，prune=仅清理旧镜像不编译）"
         type: choice
         required: true
         default: both
@@ -12,6 +12,7 @@ on:
           - both
           - unblocker
           - manager
+          - prune
       diagnostic_logs:
         description: "开启任务端详细诊断日志（错误、堆栈和网络明细）"
         type: boolean
@@ -27,76 +28,35 @@ concurrency:
 
 jobs:
   build-and-push:
-    name: Build and push images (${{ inputs.target || 'both' }})
+    name: Build & prune images (${{ inputs.target || 'both' }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
     steps:
       # The application Dockerfiles live on the backend branch.
       - name: Checkout backend source
+        if: ${{ inputs.target != 'prune' }}
         uses: actions/checkout@v7
         with:
           ref: backend
           persist-credentials: false
 
       - name: Set up QEMU
+        if: ${{ inputs.target != 'prune' }}
         uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 
       - name: Set up Docker Buildx
+        if: ${{ inputs.target != 'prune' }}
         uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
+        if: ${{ inputs.target != 'prune' }}
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Record previous latest digests before push
-        shell: bash
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-          TARGET: ${{ inputs.target || 'both' }}
-        run: |
-          set -euo pipefail
-          record_repo() {
-            local repo=$1 out=$2 token headers body main_digest
-            : > "$out"
-            token=$(curl -fsSL -u "${DOCKER_USERNAME}:${DOCKER_PASSWORD}" \
-              "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" \
-              | jq -r '.token // empty' || true)
-            if [[ -z "$token" ]]; then
-              echo "[$repo] 跳过记录旧 digest（无法获取 pull token）"
-              return 0
-            fi
-            headers=$(mktemp)
-            body=$(mktemp)
-            local code
-            code=$(curl -sS -D "$headers" -o "$body" -w '%{http_code}' \
-              -H "Authorization: Bearer ${token}" \
-              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
-              "https://registry-1.docker.io/v2/${repo}/manifests/latest" || true)
-            if [[ "$code" == "200" ]]; then
-              main_digest=$(grep -i '^docker-content-digest:' "$headers" | tr -d '\r' | awk '{print $2}' | head -n 1 || true)
-              if [[ -n "$main_digest" ]]; then
-                echo "$main_digest" >> "$out"
-              fi
-              jq -r '.manifests[]?.digest // empty' "$body" >> "$out" 2>/dev/null || true
-              sort -u -o "$out" "$out"
-              echo "[$repo] 已记录旧 latest 相关 digest 共 $(wc -l < "$out") 个"
-            else
-              echo "[$repo] 未检测到旧 latest（HTTP $code）"
-            fi
-            rm -f "$headers" "$body"
-          }
-          if [[ "$TARGET" == "both" || "$TARGET" == "unblocker" ]]; then
-            record_repo "loadinghtml/appleidauto-unblocker" "/tmp/old_digests_unblocker.txt"
-          fi
-          if [[ "$TARGET" == "both" || "$TARGET" == "manager" ]]; then
-            record_repo "loadinghtml/appleidauto-manager" "/tmp/old_digests_manager.txt"
-          fi
 
       - name: Configure task image diagnostic logging
         if: ${{ inputs.target == 'both' || inputs.target == 'unblocker' }}
@@ -134,11 +94,10 @@ jobs:
           provenance: false
           sbom: false
           tags: loadinghtml/appleidauto-manager:latest
-          cache-from: type=gha,scope=appleidauto-manager
-          cache-to: type=gha,mode=max,scope=appleidauto-manager
+          cache-from: type=gha,scope=appleauto-manager
+          cache-to: type=gha,mode=max,scope=appleauto-manager
 
-
-      - name: Prune superseded digests and non-latest tags on Docker Hub
+      - name: Prune untagged digests and non-latest tags on Docker Hub
         shell: bash
         env:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
@@ -146,89 +105,94 @@ jobs:
           TARGET: ${{ inputs.target || 'both' }}
         run: |
           set -uo pipefail
+          hub_jwt=$(curl -sS -X POST "https://hub.docker.com/v2/users/login/" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -nc --arg u "$DOCKER_USERNAME" --arg p "$DOCKER_PASSWORD" '{username:$u,password:$p}')" \
+            | jq -r '.token // empty' || true)
+          if [[ -z "$hub_jwt" ]]; then
+            echo "无法登录 Docker Hub API（请检查 DOCKER_USERNAME / DOCKER_PASSWORD）"
+            exit 0
+          fi
+
           prune_repo() {
-            local repo=$1 old_file=$2
-            local hub_jwt reg_token headers body new_file code
-            new_file=$(mktemp)
+            local repo=$1
+            local ns="${repo%%/*}"
+            local name="${repo#*/}"
+            local reg_token headers body keep_file code
+            keep_file=$(mktemp)
             headers=$(mktemp)
             body=$(mktemp)
 
-            # 1. Remove any non-latest tags via Docker Hub API (best effort)
-            hub_jwt=$(curl -sS -X POST "https://hub.docker.com/v2/users/login/" \
-              -H "Content-Type: application/json" \
-              -d "$(jq -nc --arg u "$DOCKER_USERNAME" --arg p "$DOCKER_PASSWORD" '{username:$u,password:$p}')" \
-              | jq -r '.token // empty' || true)
-            if [[ -n "$hub_jwt" ]]; then
-              local extra_tags
-              extra_tags=$(curl -sS -H "Authorization: JWT ${hub_jwt}" \
-                "https://hub.docker.com/v2/repositories/${repo}/tags/?page_size=100" \
-                | jq -r '.results[]?.name | select(. != "latest")' || true)
-              for tag in $extra_tags; do
-                code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
-                  -H "Authorization: JWT ${hub_jwt}" \
-                  "https://hub.docker.com/v2/repositories/${repo}/tags/${tag}/" || true)
-                echo "[$repo] 删除旧标签 ${tag} -> HTTP ${code}"
-              done
-            fi
+            # 1. Remove any non-latest tags
+            local extra_tags
+            extra_tags=$(curl -sS -H "Authorization: Bearer ${hub_jwt}" \
+              "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/tags?page_size=100" \
+              | jq -r '.results[]?.name | select(. != "latest")' || true)
+            for tag in $extra_tags; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+                -H "Authorization: Bearer ${hub_jwt}" \
+                "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/tags/${tag}" || true)
+              echo "[$repo] 删除非 latest 标签 ${tag} -> HTTP ${code}"
+            done
 
-            # 2. Fetch current latest digests to protect them from deletion
+            # 2. Collect latest main digest & multi-arch child digests to protect them
             reg_token=$(curl -sS -u "${DOCKER_USERNAME}:${DOCKER_PASSWORD}" \
-              "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull,push,delete" \
+              "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" \
               | jq -r '.token // empty' || true)
-            if [[ -z "$reg_token" ]]; then
-              echo "[$repo] 跳过 digest 清理（无法获取 delete token）"
-              rm -f "$new_file" "$headers" "$body"
-              return 0
-            fi
-
-            code=$(curl -sS -D "$headers" -o "$body" -w '%{http_code}' \
-              -H "Authorization: Bearer ${reg_token}" \
-              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
-              "https://registry-1.docker.io/v2/${repo}/manifests/latest" || true)
-            if [[ "$code" == "200" ]]; then
-              grep -i '^docker-content-digest:' "$headers" | tr -d '\r' | awk '{print $2}' | head -n 1 >> "$new_file" || true
-              jq -r '.manifests[]?.digest // empty' "$body" >> "$new_file" 2>/dev/null || true
-            fi
-
-            # 3. Delete superseded digests via Docker Hub Image Management API
-            if [[ -s "$old_file" && -n "$hub_jwt" ]]; then
-              local ns="${repo%%/*}"
-              local name="${repo#*/}"
-              local manifests_json="[]"
-              while IFS= read -r digest; do
-                [[ -n "$digest" ]] || continue
-                if grep -Fxq "$digest" "$new_file"; then
-                  echo "[$repo] 保留仍在使用的 digest: ${digest}"
-                  continue
-                fi
-                manifests_json=$(jq -c --arg r "$name" --arg d "$digest" '. + [{repository: $r, digest: $d}]' <<< "$manifests_json")
-              done < "$old_file"
-
-              local del_count
-              del_count=$(jq 'length' <<< "$manifests_json")
-              if ((del_count > 0)); then
-                local del_resp del_body
-                del_body=$(mktemp)
-                code=$(curl -sS -o "$del_body" -w '%{http_code}' -X POST \
-                  -H "Authorization: Bearer ${hub_jwt}" \
-                  -H "Content-Type: application/json" \
-                  -d "$(jq -nc --argjson m "$manifests_json" '{dry_run:false,ignore_warnings:[{warning:"is_active"}],manifests:$m}')" \
-                  "https://hub.docker.com/v2/namespaces/${ns}/delete-images" || true)
-                del_resp=$(cat "$del_body")
-                rm -f "$del_body"
-                if [[ "$code" == "200" || "$code" == "202" ]]; then
-                  echo "[$repo] 已通过 Hub API 删除 ${del_count} 个旧 digest: ${del_resp}"
-                else
-                  echo "[$repo] Hub delete-images 返回 HTTP ${code}（Docker Hub 免费账号或无 Delete 权限的 Token 可能会被限制）: ${del_resp}"
-                fi
+            if [[ -n "$reg_token" ]]; then
+              code=$(curl -sS -D "$headers" -o "$body" -w '%{http_code}' \
+                -H "Authorization: Bearer ${reg_token}" \
+                -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
+                "https://registry-1.docker.io/v2/${repo}/manifests/latest" || true)
+              if [[ "$code" == "200" ]]; then
+                grep -i '^docker-content-digest:' "$headers" | tr -d '\r' | awk '{print $2}' | head -n 1 >> "$keep_file" || true
+                jq -r '.manifests[]?.digest // empty' "$body" >> "$keep_file" 2>/dev/null || true
+                sort -u -o "$keep_file" "$keep_file"
+                echo "[$repo] 受保护的 latest 相关 digest 共 $(wc -l < "$keep_file") 个"
               fi
             fi
-            rm -f "$new_file" "$headers" "$body"
+
+            # 3. List all active images and collect untagged digests not referenced by latest
+            local images_json manifests_json="[]" all_digests
+            images_json=$(curl -sS -H "Authorization: Bearer ${hub_jwt}" \
+              "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/images?status=active&page_size=100" || true)
+            all_digests=$(jq -r '.results[]? | select((.tags | length) == 0) | .digest // empty' <<< "$images_json" 2>/dev/null || true)
+
+            for digest in $all_digests; do
+              [[ -n "$digest" ]] || continue
+              if grep -Fxq "$digest" "$keep_file"; then
+                continue
+              fi
+              manifests_json=$(jq -c --arg r "$name" --arg d "$digest" '. + [{repository: $r, digest: $d}]' <<< "$manifests_json")
+            done
+
+            local del_count
+            del_count=$(jq 'length' <<< "$manifests_json")
+            if ((del_count == 0)); then
+              echo "[$repo] 没有需要清理的无标签旧镜像"
+            else
+              local del_body del_resp
+              del_body=$(mktemp)
+              code=$(curl -sS -o "$del_body" -w '%{http_code}' -X POST \
+                -H "Authorization: Bearer ${hub_jwt}" \
+                -H "Content-Type: application/json" \
+                -d "$(jq -nc --argjson m "$manifests_json" '{dry_run:false,ignore_warnings:[{warning:"is_active"}],manifests:$m}')" \
+                "https://hub.docker.com/v2/namespaces/${ns}/delete-images" || true)
+              del_resp=$(cat "$del_body")
+              rm -f "$del_body"
+              if [[ "$code" == "200" || "$code" == "202" ]]; then
+                echo "[$repo] 已清理 ${del_count} 个无标签旧镜像: ${del_resp}"
+              else
+                echo "[$repo] Hub delete-images 返回 HTTP ${code}（请确认 DOCKER_PASSWORD 具备 Read,Write,Delete 权限）: ${del_resp}"
+              fi
+            fi
+
+            rm -f "$keep_file" "$headers" "$body"
           }
 
-          if [[ "$TARGET" == "both" || "$TARGET" == "unblocker" ]]; then
-            prune_repo "loadinghtml/appleidauto-unblocker" "/tmp/old_digests_unblocker.txt"
+          if [[ "$TARGET" == "both" || "$TARGET" == "unblocker" || "$TARGET" == "prune" ]]; then
+            prune_repo "loadinghtml/appleidauto-unblocker"
           fi
-          if [[ "$TARGET" == "both" || "$TARGET" == "manager" ]]; then
-            prune_repo "loadinghtml/appleidauto-manager" "/tmp/old_digests_manager.txt"
+          if [[ "$TARGET" == "both" || "$TARGET" == "manager" || "$TARGET" == "prune" ]]; then
+            prune_repo "loadinghtml/appleidauto-manager"
           fi

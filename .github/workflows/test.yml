@@ -4,9 +4,27 @@ on:
   push:
     branches:
       - v2
+    paths:
+      - 'app/**'
+      - 'config/**'
+      - 'route/**'
+      - 'view/**'
+      - 'tests/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - '.github/workflows/test.yml'
   pull_request:
     branches:
       - v2
+    paths:
+      - 'app/**'
+      - 'config/**'
+      - 'route/**'
+      - 'view/**'
+      - 'tests/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - '.github/workflows/test.yml'
   workflow_dispatch:
 
 permissions:

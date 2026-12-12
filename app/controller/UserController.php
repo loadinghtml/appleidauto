@@ -419,6 +419,53 @@ class UserController extends BaseController
         ]);
     }
 
+    public function accountToggle($id): Json
+    {
+        $account = (new Account())->fetch($id);
+        if (!$account) {
+            return json(['status' => false, 'msg' => '账号不存在']);
+        }
+        if ($account->owner != Session::get('user_id')) {
+            return json(['status' => false, 'msg' => '无权操作']);
+        }
+        $enabled = $this->request->param('status') == '1' ? 1 : 0;
+        $account->enable = $enabled;
+        $ok = (bool)$account->save();
+        return json([
+            'status' => $ok,
+            'enabled' => $enabled === 1,
+            'msg' => $ok ? ($enabled === 1 ? '账号已启用' : '账号已禁用') : '状态更新失败'
+        ]);
+    }
+
+    public function shareToggle($id): Json
+    {
+        $sharePage = (new SharePage())->fetch($id);
+        if (!$sharePage) {
+            return json(['status' => false, 'msg' => '分享页不存在']);
+        }
+        if ($sharePage->owner != Session::get('user_id')) {
+            return json(['status' => false, 'msg' => '无权操作']);
+        }
+        $field = (string)$this->request->param('field', 'enable');
+        if (!in_array($field, ['enable', 'api_enable'], true)) {
+            return json(['status' => false, 'msg' => '无效的开关项']);
+        }
+        if ($field === 'api_enable' && !in_array('api_enable', $sharePage->getTableFields(), true)) {
+            return json(['status' => false, 'msg' => '数据库缺少 api_enable 字段，请先执行 share_api_switch.sql']);
+        }
+        $enabled = $this->request->param('status') == '1' ? 1 : 0;
+        $sharePage->$field = $enabled;
+        $ok = (bool)$sharePage->save();
+        $name = $field === 'api_enable' ? '分享 API ' : '分享页';
+        return json([
+            'status' => $ok,
+            'field' => $field,
+            'enabled' => $enabled === 1,
+            'msg' => $ok ? ($enabled === 1 ? $name . '已开启' : $name . '已关闭') : '状态更新失败'
+        ]);
+    }
+
     public function unlockRecord(): View
     {
         $unlockRecordList = $this->app->unlockService->fetchRecord(Session::get('user_id'));

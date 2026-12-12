@@ -42,8 +42,16 @@
                     </td>
                     <td><span class="acct-chip">{$shareCount} 个</span></td>
                     <td>
-                        {if $share.enable}<span class="badge bg-green me-1">页面: 开</span>{else}<span class="badge bg-red me-1">页面: 关</span>{/if}
-                        {if $apiEnabled}<span class="badge bg-green">API: 开</span>{else}<span class="badge bg-red">API: 关</span>{/if}
+                        <div class="d-flex flex-column gap-2">
+                            <label class="form-check form-switch mb-0 d-inline-flex align-items-center gap-2" style="cursor: pointer;">
+                                <input class="form-check-input share-status-switch" type="checkbox" data-id="{$share.id}" data-field="enable" {if $share.enable}checked{/if}>
+                                <span class="share-status-label badge {if $share.enable}bg-green{else}bg-red{/if}">{if $share.enable}页面: 开{else}页面: 关{/if}</span>
+                            </label>
+                            <label class="form-check form-switch mb-0 d-inline-flex align-items-center gap-2" style="cursor: pointer;">
+                                <input class="form-check-input share-status-switch" type="checkbox" data-id="{$share.id}" data-field="api_enable" {if $apiEnabled}checked{/if}>
+                                <span class="share-status-label badge {if $apiEnabled}bg-green{else}bg-red{/if}">{if $apiEnabled}API: 开{else}API: 关{/if}</span>
+                            </label>
+                        </div>
                     </td>
                     <td><span class="acct-time">{$share.expire == null ? '永不过期' : $share.expire}</span></td>
                     <td>
@@ -66,6 +74,43 @@
     new ClipboardJS('.copy-link-btn').on('success', function (e) {
         var msg = (e.trigger && e.trigger.getAttribute('data-toast')) || '复制成功';
         Swal.fire({toast: true, position: 'top-end', icon: 'success', title: msg, showConfirmButton: false, timer: 1200});
+    });
+
+    document.querySelectorAll('.share-status-switch').forEach(function (toggle) {
+        toggle.addEventListener('change', function () {
+            var id = toggle.getAttribute('data-id');
+            var field = toggle.getAttribute('data-field');
+            var enabled = toggle.checked ? '1' : '0';
+            var label = toggle.parentElement.querySelector('.share-status-label');
+            var prefix = field === 'api_enable' ? 'API: ' : '页面: ';
+            toggle.disabled = true;
+            var body = new URLSearchParams();
+            body.append('field', field);
+            body.append('status', enabled);
+            fetch('/admin/share/' + id + '/toggle', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: body.toString()
+            }).then(function (response) {
+                if (!response.ok) throw new Error('HTTP error ' + response.status);
+                return response.json();
+            }).then(function (data) {
+                if (!data.status) throw new Error(data.msg || '状态更新失败');
+                if (label) {
+                    label.textContent = prefix + (data.enabled ? '开' : '关');
+                    label.className = 'share-status-label badge ' + (data.enabled ? 'bg-green' : 'bg-red');
+                }
+                Swal.fire({toast: true, position: 'top-end', icon: 'success', title: data.msg, showConfirmButton: false, timer: 1200});
+            }).catch(function (error) {
+                toggle.checked = !toggle.checked;
+                Swal.fire({title: '更新失败', text: error.message, icon: 'error'});
+            }).finally(function () {
+                toggle.disabled = false;
+            });
+        });
     });
 
     document.querySelectorAll('.delete-button').forEach(function (button) {

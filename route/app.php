@@ -41,6 +41,7 @@ Route::group('user', function () {
     Route::post('account/add', 'user/accountUpdate');
     Route::post('account/:id/restart', 'user/accountRestart');
     Route::post('account/:id/reset-cooldown', 'user/accountResetCooldown');
+    Route::post('account/:id/toggle', 'user/accountToggle');
     Route::get('account/:id', 'user/accountEdit');
     Route::post('account/:id', 'user/accountUpdate');
     Route::delete('account/:id', 'user/accountDelete');
@@ -48,6 +49,7 @@ Route::group('user', function () {
     // 分享页相关
     Route::get('share/add', 'user/shareAdd');
     Route::post('share/add', 'user/shareUpdate');
+    Route::post('share/:id/toggle', 'user/shareToggle');
     Route::get('share/:id', 'user/shareEdit');
     Route::post('share/:id', 'user/shareUpdate');
     Route::delete('share/:id', 'user/shareDelete');
@@ -86,6 +88,7 @@ Route::group('admin', function () {
     // 账号相关
     Route::post('account/:id/restart', 'admin/accountRestart');
     Route::post('account/:id/reset-cooldown', 'admin/accountResetCooldown');
+    Route::post('account/:id/toggle', 'admin/accountToggle');
     Route::post('account/add', 'admin/accountUpdate');
     Route::get('account/:id', 'admin/accountEdit');
     Route::post('account/:id', 'admin/accountUpdate');
@@ -99,6 +102,7 @@ Route::group('admin', function () {
     Route::get('user', 'admin/user');
     // 分享页相关
     Route::post('share/add', 'admin/shareUpdate');
+    Route::post('share/:id/toggle', 'admin/shareToggle');
     Route::get('share/:id', 'admin/shareEdit');
     Route::post('share/:id', 'admin/shareUpdate');
     Route::delete('share/:id', 'admin/shareDelete');

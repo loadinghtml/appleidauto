@@ -32,11 +32,10 @@
                             <span class="acct-id">#{$account.id}</span>
                             <span class="acct-email">{$account.username}</span>
                             <button type="button" class="btn-icon-lite copy-user-btn" data-clipboard-text="{$account.username}" title="复制账号"><i class="far fa-copy"></i></button>
-                            {if $account.enable}
-                            <span class="badge bg-green-lt">启用</span>
-                            {else}
-                            <span class="badge bg-secondary-lt">禁用</span>
-                            {/if}
+                            <label class="form-check form-switch mb-0 d-inline-flex align-items-center gap-1 ms-1" style="cursor: pointer;">
+                                <input class="form-check-input account-enable-switch" type="checkbox" data-id="{$account.id}" {if $account.enable}checked{/if}>
+                                <span class="account-enable-label badge {if $account.enable}bg-green{else}bg-red{/if}">{if $account.enable}启用{else}禁用{/if}</span>
+                            </label>
                         </div>
                         {if !empty($account.remark) || !empty($account.frontend_remark)}
                         <div class="acct-meta">
@@ -100,6 +99,40 @@
             span.textContent = visible ? '••••••••' : span.getAttribute('data-password');
             span.setAttribute('data-visible', visible ? '0' : '1');
             icon.className = visible ? 'far fa-eye' : 'far fa-eye-slash';
+        });
+    });
+
+    document.querySelectorAll('.account-enable-switch').forEach(function (toggle) {
+        toggle.addEventListener('change', function () {
+            var id = toggle.getAttribute('data-id');
+            var enabled = toggle.checked ? '1' : '0';
+            var label = toggle.parentElement.querySelector('.account-enable-label');
+            toggle.disabled = true;
+            var body = new URLSearchParams();
+            body.append('status', enabled);
+            fetch('/user/account/' + id + '/toggle', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: body.toString()
+            }).then(function (response) {
+                if (!response.ok) throw new Error('HTTP error ' + response.status);
+                return response.json();
+            }).then(function (data) {
+                if (!data.status) throw new Error(data.msg || '状态更新失败');
+                if (label) {
+                    label.textContent = data.enabled ? '启用' : '禁用';
+                    label.className = 'account-enable-label badge ' + (data.enabled ? 'bg-green' : 'bg-red');
+                }
+                Swal.fire({toast: true, position: 'top-end', icon: 'success', title: data.msg, showConfirmButton: false, timer: 1200});
+            }).catch(function (error) {
+                toggle.checked = !toggle.checked;
+                Swal.fire({title: '更新失败', text: error.message, icon: 'error'});
+            }).finally(function () {
+                toggle.disabled = false;
+            });
         });
     });
 

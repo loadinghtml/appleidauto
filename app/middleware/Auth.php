@@ -13,7 +13,7 @@ class Auth
     {
         // 是否已经登陆
         if (Session::get('user_id')) {
-            return response(alert("error", "您已登录", "2000", "/user/index"));
+            return redirect('/user/index');
         }
         // 检查是否存在用户名密码
         if (!$request->param('username') || !$request->param('password')) {

@@ -12,7 +12,7 @@ class UserIndex
     public function handle($request, Closure $next)
     {
         if (!Session::get('user_id')) {
-            return response(alert("error", "请先登录", "2000", "/index"));
+            return redirect('/index');
         } else {
             return $next($request);
         }

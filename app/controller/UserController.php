@@ -82,11 +82,11 @@ class UserController extends BaseController
         return alert($result['status'] ? "success" : "error", $result['msg'], "2000", "/index");
     }
 
-    public function logout(): string
+    public function logout()
     {
         Session::clear();
         Session::regenerate(true);
-        return alert("success", "登出成功", "2000", "/index");
+        return redirect('/index');
     }
 
     public function account(): View

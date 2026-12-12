@@ -7,6 +7,9 @@ function alert($type, $message, $delay, $dest): string
 {
     $delay = max(200, (int)$delay);
     $type = in_array($type, ['success', 'error', 'warning', 'info', 'question'], true) ? $type : 'info';
+    if ($type === 'success' && $delay > 700) {
+        $delay = 700;
+    }
     $titleMap = [
         'success'  => '操作成功',
         'error'    => '操作失败',
@@ -72,13 +75,12 @@ function alert($type, $message, $delay, $dest): string
     border-radius: 18px;
     padding: 32px 28px 26px;
     text-align: center;
-    box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08);
-    animation: cardIn .22s ease-out;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
   }
   .notice-icon {
-    width: 56px;
-    height: 56px;
-    margin: 0 auto 16px;
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 14px;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -86,39 +88,16 @@ function alert($type, $message, $delay, $dest): string
     background: {$accentBg};
     color: {$accent};
   }
-  .notice-icon svg { width: 28px; height: 28px; }
+  .notice-icon svg { width: 26px; height: 26px; }
   .notice-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; letter-spacing: -0.01em; }
-  .notice-msg { font-size: 14px; color: #475569; line-height: 1.6; margin-bottom: 20px; word-break: break-word; }
-  .notice-bar {
-    height: 4px;
-    background: #e2e8f0;
-    border-radius: 999px;
-    overflow: hidden;
-    margin-bottom: 14px;
-  }
-  .notice-bar-fill {
-    height: 100%;
-    width: 100%;
-    background: {$accent};
-    transform-origin: left;
-    animation: barShrink {$delay}ms linear forwards;
-  }
+  .notice-msg { font-size: 14px; color: #475569; line-height: 1.6; margin-bottom: 18px; word-break: break-word; }
   .notice-link {
     display: inline-block;
     font-size: 13px;
     color: #64748b;
     text-decoration: none;
-    transition: color .15s ease;
   }
   .notice-link:hover { color: {$accent}; }
-  @keyframes cardIn {
-    from { opacity: 0; transform: translateY(8px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
-  @keyframes barShrink {
-    from { transform: scaleX(1); }
-    to { transform: scaleX(0); }
-  }
 </style>
 </head>
 <body>
@@ -126,7 +105,6 @@ function alert($type, $message, $delay, $dest): string
     <div class="notice-icon">{$iconSvg}</div>
     <div class="notice-title">{$title}</div>
     <div class="notice-msg">{$msgHtml}</div>
-    <div class="notice-bar"><div class="notice-bar-fill"></div></div>
     <a class="notice-link" href="{$destHtml}">正在跳转，点击立即前往</a>
   </div>
   <script>

@@ -4,6 +4,7 @@ declare (strict_types=1);
 namespace app\controller;
 
 use app\BaseController;
+use app\service\AccountStatusPolicy;
 use think\Request;
 use think\response\View;
 
@@ -22,7 +23,12 @@ class ShareController extends BaseController
             if (!$account || $account->owner != $share->owner) {
                 continue;
             } else {
-                $account->status = $account->message == "正常" && ((time() - strtotime($account->last_check)) < (($account->check_interval + 2) * 60));
+                $state = AccountStatusPolicy::resolveAccountState($account);
+                $account->status = $state['is_normal'];
+                $account->account_state = $state['code'];
+                $account->status_label = $state['share_label'];
+                $account->status_badge = $state['badge_class'];
+                $account->cooldown_until = $state['cooldown_until'];
                 $accounts[] = $account;
             }
         }

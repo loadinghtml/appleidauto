@@ -7,6 +7,7 @@ use app\BaseController;
 use app\model\Account;
 use app\model\Proxy;
 use app\model\SharePage;
+use app\service\AccountStatusPolicy;
 use think\response\Json;
 
 class ApiController extends BaseController
@@ -96,7 +97,9 @@ class ApiController extends BaseController
             $this->request->param('username'),
             $this->request->param('password'),
             $this->request->param('status') == 'True',
-            $this->request->param('message')
+            $this->request->param('message'),
+            $this->request->param('account_state'),
+            $this->request->param('cooldown_until')
         );
         if ($result) {
             return json(['code' => 200, 'msg' => '更新成功', 'status' => true]);
@@ -186,11 +189,15 @@ class ApiController extends BaseController
             if (!$account || !$account->enable || $account->owner != $share_page->owner) {
                 continue;
             }
+            $state = AccountStatusPolicy::resolveAccountState($account);
             $accounts[] = [
                 'id' => $account->id,
                 'username' => $account->username,
                 'password' => $account->password,
-                'status' => $account->message == "正常" && ((time() - strtotime($account->last_check)) < (($account->check_interval + 2) * 60)),
+                'status' => $state['is_normal'],
+                'account_state' => $state['code'],
+                'status_label' => $state['share_label'],
+                'cooldown_until' => $state['cooldown_until'],
                 'last_check' => $account->last_check,
                 'remark' => $account->frontend_remark,
             ];

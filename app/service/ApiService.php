@@ -15,24 +15,29 @@ class ApiService extends Service
         $this->app->bind('apiService', ApiService::class);
     }
 
-    public function updateAccount($username, $password, $status, $message): bool
+    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null): bool
     {
         $account = new Account();
         $account = $account->fetchByUsername($username);
         if (!$account) {
             return false;
         }
-        if ($password != null) {
+        if ($password !== null && $password !== '') {
             $account->password = $password;
         }
-        $account->message = $message;
+        $normalizedMessage = AccountStatusPolicy::normalizeMessage(
+            (string)$message,
+            $accountState !== null ? (string)$accountState : null,
+            $cooldownUntil
+        );
+        $account->message = $normalizedMessage;
         $account->last_check = date('Y-m-d H:i:s');
         $record = new UnlockRecord();
         $record->addRecord([
             'account_id' => $account->id,
             'status' => $status,
             'type' => 'backend',
-            'message' => $message
+            'message' => $normalizedMessage
         ]);
         return $account->save();
     }

@@ -118,3 +118,13 @@ function safe_share_html($html): string
 {
     return \app\service\ShareHtmlPolicy::clean((string)$html);
 }
+
+function account_status_meta($account): array
+{
+    return \app\service\AccountStatusPolicy::resolveAccountState($account);
+}
+
+function record_status_meta($record): array
+{
+    return \app\service\AccountStatusPolicy::resolveRecordState($record);
+}

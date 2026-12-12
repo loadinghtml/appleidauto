@@ -24,12 +24,13 @@
                 </tr>
                 {/if}
                 {volist name="unlockRecords" id="record"}
+                {php}$recordMeta = record_status_meta($record);{/php}
                 <tr>
                     <td>{$record['id']}</td>
                     <td>{$record['username']}</td>
                     <td>{$record['type']}</td>
-                    <td>{$record['status']?"成功":"失败"}</td>
-                    <td>{$record['message']}</td>
+                    <td><span class="badge {$recordMeta.badge_class}">{$recordMeta.label}</span></td>
+                    <td style="white-space: normal; min-width: 220px;">{$record['message']}</td>
                     <td>{$record['ip']}</td>
                     <td>{$record['time']}</td>
                 </tr>

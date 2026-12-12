@@ -30,6 +30,7 @@
                 </tr>
                 {/if}
                 {volist name="accounts" id="account"}
+                {php}$statusMeta = account_status_meta($account);{/php}
                 <tr>
                     <td>{$account.id}</td>
                     <td>{$account.username}</td>
@@ -37,7 +38,10 @@
                     <td>{$account.remark}</td>
                     <td>{$account.frontend_remark}</td>
                     <td>{$account.enable ? "启用" : "禁用"}</td>
-                    <td>{$account.message}</td>
+                    <td style="white-space: normal; min-width: 220px;">
+                        <span class="badge {$statusMeta.badge_class} me-1">{$statusMeta.label}</span>
+                        <span>{$account.message}</span>
+                    </td>
                     <td>{$account.last_check}</td>
                     <td>{$account.check_interval}</td>
                     <td>{$account.min_manual_unlock ? $account.min_manual_unlock : "未启用"}</td>

@@ -72,7 +72,7 @@ jobs:
           file: ./unblocker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: loadinghtml/appleid_auto:latest
+          tags: loadinghtml/appleidauto:latest
           cache-from: type=gha,scope=appleauto-unblocker
           cache-to: type=gha,mode=max,scope=appleauto-unblocker
 
@@ -84,6 +84,6 @@ jobs:
           file: ./backend/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: loadinghtml/appleauto_backend:latest
+          tags: loadinghtml/appleautobackend:latest
           cache-from: type=gha,scope=appleauto-backend
           cache-to: type=gha,mode=max,scope=appleauto-backend

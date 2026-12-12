@@ -68,9 +68,9 @@ class UserController extends BaseController
         $password = $this->request->param('password');
         $result = $this->app->authService->userLogin($username, $password);
         if ($result['status']) {
-            return alert("success", $result['msg'], "2000", "/user/index");
+            return alert("success", $result['msg'], 600, "/user/index");
         } else {
-            return alert("error", $result['msg'], "2000", "/index");
+            return alert("error", $result['msg'], 1800, "/index");
         }
     }
 

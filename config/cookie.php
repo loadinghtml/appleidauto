@@ -3,8 +3,8 @@
 // | Cookie设置
 // +----------------------------------------------------------------------
 return [
-    // cookie 保存时间
-    'expire'    => 0,
+    // cookie 保存时间（默认与会话一致 7 天，避免关闭浏览器或 24 分钟后频繁掉登录）
+    'expire'    => (int)(env('cookie.expire') ?: env('SESSION_EXPIRE', 604800)),
     // cookie 保存路径
     'path'      => '/',
     // cookie 有效域名

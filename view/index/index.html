@@ -21,6 +21,7 @@
 
                 <form id="form-login" action="/user/login" method="post">
                     {:csrf_field()}
+                    <input type="hidden" name="login" value="登录"/>
                     <div class="mb-3">
                         <label for="login-username" class="form-label">用户名</label>
                         <input type="text" class="form-control" name="username" id="login-username" placeholder="请输入用户名" required autocomplete="username"/>
@@ -29,12 +30,16 @@
                         <label for="login-password" class="form-label">密码</label>
                         <input type="password" class="form-control" name="password" id="login-password" placeholder="请输入密码" required autocomplete="current-password"/>
                     </div>
-                    <button type="submit" name="login" value="登录" class="btn btn-primary w-100 py-2">立即登录</button>
+                    <button type="submit" id="btn-login-submit" class="btn btn-primary w-100 py-2">
+                        <span class="btn-label">立即登录</span>
+                        <span class="btn-loading d-none"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>正在登录...</span>
+                    </button>
                 </form>
 
                 {if env('enable_register')}
                 <form id="form-register" action="/user/register" method="post" style="display: none;">
                     {:csrf_field()}
+                    <input type="hidden" name="register" value="注册"/>
                     <div class="mb-3">
                         <label for="reg-username" class="form-label">用户名</label>
                         <input type="text" class="form-control" name="username" id="reg-username" placeholder="请设置用户名" required autocomplete="username"/>
@@ -43,7 +48,10 @@
                         <label for="reg-password" class="form-label">密码</label>
                         <input type="password" class="form-control" name="password" id="reg-password" placeholder="请设置密码" required autocomplete="new-password"/>
                     </div>
-                    <button type="submit" name="register" value="注册" class="btn btn-cyan w-100 py-2">创建账号</button>
+                    <button type="submit" id="btn-register-submit" class="btn btn-cyan w-100 py-2">
+                        <span class="btn-label">创建账号</span>
+                        <span class="btn-loading d-none"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>正在注册...</span>
+                    </button>
                 </form>
                 {/if}
             </div>
@@ -51,6 +59,24 @@
     </div>
     {include file="user/footer"}
 </div>
+<script>
+    (function () {
+        function bindLoading(formId, btnId) {
+            var form = document.getElementById(formId);
+            var btn = document.getElementById(btnId);
+            if (!form || !btn) return;
+            form.addEventListener('submit', function () {
+                btn.disabled = true;
+                var label = btn.querySelector('.btn-label');
+                var loading = btn.querySelector('.btn-loading');
+                if (label) label.classList.add('d-none');
+                if (loading) loading.classList.remove('d-none');
+            });
+        }
+        bindLoading('form-login', 'btn-login-submit');
+        bindLoading('form-register', 'btn-register-submit');
+    })();
+</script>
 {if env('enable_register')}
 <script>
     (function () {

@@ -431,7 +431,7 @@ class API:
                 logger.error(result["msg"])
                 return {"status": False}
 
-    def update(self, username, password, status, message, account_state=None, cooldown_until=None, proxy_id=None):
+    def update(self, username, password, status, message, account_state=None, cooldown_until=None, proxy_id=None, appstore_disabled=None):
         if not LOG_CONTEXT.get("reporting_503"):
             ensure_apple_available()
         payload = {
@@ -446,6 +446,8 @@ class API:
             payload["cooldown_until"] = int(cooldown_until)
         if isinstance(proxy_id, int) and proxy_id > 0:
             payload["proxy_id"] = proxy_id
+        if appstore_disabled is not None:
+            payload["appstore_disabled"] = "1" if appstore_disabled else "0"
         try:
             result = loads(post(f"{self.url}/api/update_account",
                                 verify=True,
@@ -553,6 +555,7 @@ class Config:
         self.email_imap_user = str(config_result.get("email_imap_user") or self.username).strip()
         self.email_imap_pass = str(config_result.get("email_imap_pass") or "")
         self.enable_block_security_reset = bool(config_result.get("enable_block_security_reset", False))
+        self.notify_on_503 = bool(config_result.get("notify_on_503", False))
         self.headless = "task_headless" in config_result.keys()
         self.fail_retry = config_result["fail_retry"]
         self.enable = config_result["enable"]
@@ -1914,6 +1917,31 @@ def get_ip():
     return ""
 
 
+def detect_appstore_disabled_from_page():
+    """Zero-extra-request check for App Store & iTunes account disablement text on the active page."""
+    if driver is None:
+        return False
+    markers = (
+        "disabled in the app store and itunes",
+        "disabled in the app store",
+        "已在 app store 和 itunes 中被禁用",
+        "已在 app store 和 itunes 中停用",
+        "在 app store 中已被禁用",
+        "app store and itunes disabled",
+    )
+    try:
+        body_text = (driver.execute_script("return (document.body && document.body.innerText) || '';") or "").lower()
+    except BaseException:
+        body_text = ""
+    if any(m in body_text for m in markers):
+        return True
+    try:
+        src = (driver.page_source or "").lower()
+    except BaseException:
+        src = ""
+    return any(m in src for m in markers)
+
+
 def update_account(username, password):
     global api
     ensure_apple_available()
@@ -2015,8 +2043,14 @@ def job():
                 if reset_result and (config.enable_delete_devices or config.enable_check_password_correct or config.enable_block_security_reset):
                     need_login = False
                     login_result = id.login_appleid()
+                    if detect_appstore_disabled_from_page():
+                        appstore_msg = "App Store 单禁：账号已在 App Store 和 iTunes 中被禁用"
+                        logger.error("[appstore-disabled] %s", appstore_msg)
+                        api.update(id.username, "", False, appstore_msg, appstore_disabled=True)
+                        notification(appstore_msg)
+                        job_success = False
                     # 启用自动重置密码，但密码错误
-                    if not login_result and id.appleid_login_state != "credentials_rejected":
+                    elif not login_result and id.appleid_login_state != "credentials_rejected":
                         # A timeout, challenge or transport failure does not establish a bad password.
                         job_success = False
                     elif config.enable_auto_update_password and not login_result:
@@ -2097,7 +2131,10 @@ def job():
         finally:
             LOG_CONTEXT.pop("reporting_503", None)
         record_error()
-        notification(message)
+        if getattr(config, "notify_on_503", False):
+            notification(message)
+        else:
+            logger.info("[apple-503] 已启用 503 静默模式（ALERT_NOTIFY_ON_503=false），跳过告警推送")
     try:
         driver.quit()
     except BaseException:

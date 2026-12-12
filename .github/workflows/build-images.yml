@@ -1,17 +1,17 @@
-name: Build AppleAuto Images
+name: Build AppleIDAuto Images
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: "选择要构建的镜像（both=全部，unblocker=仅任务端，backend=仅管理端）"
+        description: "选择要构建的镜像（both=全部，unblocker=仅任务端，manager=仅管理端）"
         type: choice
         required: true
         default: both
         options:
           - both
           - unblocker
-          - backend
+          - manager
       diagnostic_logs:
         description: "开启任务端详细诊断日志（错误、堆栈和网络明细）"
         type: boolean
@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: appleauto-docker-images
+  group: appleidauto-docker-images
   cancel-in-progress: false
 
 jobs:
@@ -76,8 +76,8 @@ jobs:
           cache-from: type=gha,scope=appleauto-unblocker
           cache-to: type=gha,mode=max,scope=appleauto-unblocker
 
-      - name: Build and push backend
-        if: ${{ inputs.target == 'both' || inputs.target == 'backend' }}
+      - name: Build and push manager
+        if: ${{ inputs.target == 'both' || inputs.target == 'manager' }}
         uses: docker/build-push-action@v7
         with:
           context: ./backend
@@ -85,5 +85,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: loadinghtml/appleidauto-manager:latest
-          cache-from: type=gha,scope=appleauto-backend
-          cache-to: type=gha,mode=max,scope=appleauto-backend
+          cache-from: type=gha,scope=appleidauto-manager
+          cache-to: type=gha,mode=max,scope=appleidauto-manager

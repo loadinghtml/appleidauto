@@ -38,11 +38,11 @@ docker compose --profile webdriver up -d
 
 ## 单独构建与发布镜像（GitHub Actions）
 
-在仓库页面进入 **Actions → Build AppleAuto Images → Run workflow**：
+在仓库页面进入 **Actions → Build AppleIDAuto Images → Run workflow**：
 - `target` 下拉选项支持按需构建：
-  - `both`：同时编译并推送 `unblocker` 和 `backend`
+  - `both`：同时编译并推送 `unblocker` 和 `manager`
   - `unblocker`：仅编译推送任务端 `loadinghtml/appleidauto-unblocker:latest`
-  - `backend`：仅编译推送管理端 `loadinghtml/appleidauto-manager:latest`
+  - `manager`：仅编译推送管理端 `loadinghtml/appleidauto-manager:latest`
 - `diagnostic_logs`：是否开启任务端详细诊断日志（生产排障时可临时开启）。
 
 ## 后端更新与日常运维

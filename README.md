@@ -17,7 +17,7 @@
 - 账号分享页：支持启停开关、密码、有效期、自定义 HTML 及 API 域名白名单（CORS）
 - 自动解锁账号、关闭二步验证与定时/按需修改密码
 - 代理池支持与按代理出口隔离的 HTTP 503 限流退避冷却（含随机抖动）
-- 支持 Docker Compose 一键部署与 GitHub Actions 单独构建 `unblocker` / `backend` 镜像
+- 支持 Docker Compose 一键部署与 GitHub Actions 单独构建 `unblocker` / `manager` 镜像
 - 分享页支持手动触发解锁（Apple 503 冷却期间自动前后端拦截保护）
 
 ## 回归测试

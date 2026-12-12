@@ -1175,7 +1175,6 @@ def setup_driver():
     options.add_argument("--disable-gpu")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--ignore-certificate-errors")
-    options.add_argument("enable-automation")
     options.add_argument("--disable-extensions")
     options.add_argument("start-maximized")
     options.add_argument("window-size=1920,1080")
@@ -1186,7 +1185,7 @@ def setup_driver():
     # Turn-off userAutomationExtension
     options.add_experimental_option("useAutomationExtension", False)
     if config.headless:
-        options.add_argument("--headless")
+        options.add_argument("--headless=new")
     if config.browser_proxy != "":
         options.add_argument(f"--proxy-server={config.browser_proxy}")
     try:
@@ -1194,20 +1193,22 @@ def setup_driver():
             driver = webdriver.Remote(command_executor=config.webdriver, options=options)
         else:
             driver = webdriver.Chrome(options=options)
-        # Read the running browser's version, including remote WebDriver sessions.
+        # Read the running browser's version and platform so UA matches Client Hints and navigator.platform.
         chrome_version = str(driver.capabilities.get("browserVersion") or driver.capabilities.get("version") or "")
         if not re.fullmatch(r"\d+(?:\.\d+){1,3}", chrome_version):
             raise ValueError("WebDriver did not report a valid Chrome version")
-        user_agents = [
-            f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
-            f'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
-            f'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
-            f'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_4_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36',
-            f'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36'
-        ]
-        user_agent = user_agents[random.randint(0, len(user_agents) - 1)]
+        platform_name = str(driver.capabilities.get("platformName") or "linux").lower()
+        if "win" in platform_name:
+            user_agent = f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36"
+            ua_platform = "Win32"
+        elif "mac" in platform_name or "darwin" in platform_name:
+            user_agent = f"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36"
+            ua_platform = "MacIntel"
+        else:
+            user_agent = f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36"
+            ua_platform = "Linux x86_64"
         command = "Network.setUserAgentOverride"
-        parameters = {"userAgent": user_agent}
+        parameters = {"userAgent": user_agent, "platform": ua_platform}
         cdp = getattr(driver, "execute_cdp_cmd", None)
         if callable(cdp):
             cdp(command, parameters)

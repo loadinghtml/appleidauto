@@ -10,6 +10,8 @@ use think\Service;
 
 class ApiService extends Service
 {
+    private static ?array $accountTableFields = null;
+
     public function register(): void
     {
         $this->app->bind('apiService', ApiService::class);
@@ -29,12 +31,14 @@ class ApiService extends Service
         $nowStr = date('Y-m-d H:i:s', $now);
         $rawState = $accountState !== null ? strtolower(trim((string)$accountState)) : '';
         $isTemp = ($rawState === 'unknown') || AccountStatusPolicy::isTemporaryUnavailable((string)$message);
-        $fields = [];
-        try {
-            $fields = $account->getTableFields();
-        } catch (\Throwable $e) {
-            $fields = [];
+        if (self::$accountTableFields === null) {
+            try {
+                self::$accountTableFields = $account->getTableFields();
+            } catch (\Throwable $e) {
+                self::$accountTableFields = [];
+            }
         }
+        $fields = self::$accountTableFields;
         $hasLastNormal = in_array('last_normal_check', $fields, true);
         $prevMessage = (string)($account->message ?? '');
         $wasNormal = ($prevMessage === '正常')

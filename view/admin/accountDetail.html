@@ -82,8 +82,18 @@
             <input type="number" class="form-control" name="check_interval" required autocomplete="off"
                    placeholder="单位：分钟" value="{$account->check_interval}">
         </div>
+        {php}$detailStatus = account_status_meta($account);{/php}
         <div class="input-group mb-3">
-            <span class="input-group-text" id="check_interval">消息</span>
+            <span class="input-group-text">当前状态</span>
+            <div class="form-control d-flex align-items-center gap-2 bg-light">
+                <span class="badge {$detailStatus.badge_class}">{$detailStatus.label}</span>
+                {if $detailStatus.is_cooldown && $detailStatus.cooldown_until}
+                    <span class="text-muted">预计恢复检测：{$detailStatus.cooldown_until}</span>
+                {/if}
+            </div>
+        </div>
+        <div class="input-group mb-3">
+            <span class="input-group-text" id="message">消息</span>
             <input type="text" class="form-control" disabled value="{$account->message}">
         </div>
         <div class="input-group mb-3">

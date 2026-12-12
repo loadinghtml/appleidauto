@@ -10,6 +10,8 @@ use think\Service;
 
 class AccountService extends Service
 {
+    private static ?array $optionalShareFields = null;
+
     public function register(): void
     {
         $this->app->bind('accountService', accountService::class);
@@ -45,17 +47,22 @@ class AccountService extends Service
     public function fetchInShare($id): ?Account
     {
         $fields = ['id', 'owner', 'username', 'password', 'frontend_remark', 'last_check', 'check_interval', 'message', 'min_manual_unlock', 'enable'];
-        $optionalFields = [];
-        try {
-            $tableFields = (new Account())->getTableFields();
-            foreach (['account_state', 'cooldown_until', 'last_normal_check'] as $col) {
-                if (in_array($col, $tableFields, true)) {
-                    $fields[] = $col;
-                    $optionalFields[] = $col;
+        if (self::$optionalShareFields === null) {
+            self::$optionalShareFields = [];
+            try {
+                $tableFields = (new Account())->getTableFields();
+                foreach (['account_state', 'cooldown_until', 'last_normal_check'] as $col) {
+                    if (in_array($col, $tableFields, true)) {
+                        self::$optionalShareFields[] = $col;
+                    }
                 }
+            } catch (\Throwable $e) {
+                self::$optionalShareFields = [];
             }
-        } catch (\Throwable $e) {
-            $optionalFields = [];
+        }
+        $optionalFields = self::$optionalShareFields;
+        foreach ($optionalFields as $col) {
+            $fields[] = $col;
         }
         $result = Db::name('account')
             ->field(implode(',', $fields))

@@ -101,6 +101,17 @@ class Account extends Model
                 return ['status' => false, 'msg' => '用户名已存在'];
             }
         }
+        try {
+            $tableFields = $this->getTableFields();
+            if (in_array('cooldown_until', $tableFields, true)) {
+                $data['cooldown_until'] = null;
+            }
+            if (in_array('account_state', $tableFields, true) && ($account->account_state ?? null) === 'unknown') {
+                $data['account_state'] = null;
+            }
+        } catch (\Throwable $e) {
+            // 忽略未迁移表字段探测异常
+        }
         $result = [];
         $result['status'] = $account->update($data, ['id' => $id]);
         if ($result['status']) {

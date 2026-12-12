@@ -160,6 +160,22 @@ services:
 EOF
 }
 
+detect_install_dir() {
+    local detected=""
+    if container_exists appleauto; then
+        detected=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' appleauto 2>/dev/null || true)
+        if [[ -n "$detected" && -f "$detected/docker-compose.yml" ]]; then
+            printf '%s\n' "$detected"
+            return 0
+        fi
+    fi
+    if [[ -f "$DEFAULT_INSTALL_DIR/docker-compose.yml" ]]; then
+        printf '%s\n' "$DEFAULT_INSTALL_DIR"
+        return 0
+    fi
+    return 1
+}
+
 run_update() {
     local install_dir=${1:-}
     local compose_file env_file has_webdriver=false latest_unblocker_id=""
@@ -169,10 +185,14 @@ run_update() {
     detect_compose
 
     if [[ -z "$install_dir" ]]; then
-        if [[ -t 0 ]]; then
-            read_value "请输入部署目录（默认 $DEFAULT_INSTALL_DIR）| Enter deploy directory (default $DEFAULT_INSTALL_DIR)" install_dir
+        if install_dir=$(detect_install_dir); then
+            printf '已自动检测到部署目录 | Detected deploy directory: %s\n' "$install_dir"
+        elif [[ -t 0 ]]; then
+            read_value "未自动检测到部署目录，请输入路径（默认 $DEFAULT_INSTALL_DIR）| Enter deploy directory (default $DEFAULT_INSTALL_DIR)" install_dir
+            install_dir=${install_dir:-$DEFAULT_INSTALL_DIR}
+        else
+            install_dir=$DEFAULT_INSTALL_DIR
         fi
-        install_dir=${install_dir:-$DEFAULT_INSTALL_DIR}
     fi
 
     compose_file="$install_dir/docker-compose.yml"

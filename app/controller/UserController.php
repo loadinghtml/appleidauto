@@ -268,7 +268,7 @@ class UserController extends BaseController
         try {
             $account_list = $this->request->param('account_list');
             if (!is_array($account_list) || !$account_list || count(array_filter($account_list, 'is_scalar')) !== count($account_list)) {
-                return alert("error", "请至少选择一个账号", "2000", "/user/share" . $id == 0 ? "" : "/$id");
+                return alert("error", "请至少选择一个账号", "2000", "/user/share" . ($id == 0 ? "" : "/$id"));
             }
             $accounts = implode(',', $account_list);
             $data = [
@@ -284,7 +284,7 @@ class UserController extends BaseController
                 'expire' => $this->request->param('expire') == "" ? null : $this->request->param('expire'),
             ];
         } catch (Exception $e) {
-            return alert("error", "参数错误", "2000", "/user/share" . $id == 0 ? "" : "/$id");
+            return alert("error", "参数错误", "2000", "/user/share" . ($id == 0 ? "" : "/$id"));
         }
         $sharePage = new SharePage();
         switch ($this->request->param('action')) {
@@ -359,7 +359,7 @@ class UserController extends BaseController
                 'owner' => Session::get('user_id'),
             ];
         } catch (Exception $e) {
-            return alert("error", "参数错误", "2000", "/user/proxy" . $id == 0 ? "" : "/$id");
+            return alert("error", "参数错误", "2000", "/user/proxy" . ($id == 0 ? "" : "/$id"));
         }
         $proxy = new Proxy();
         switch ($this->request->param('action')) {

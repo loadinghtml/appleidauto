@@ -44,8 +44,21 @@ class AccountService extends Service
 
     public function fetchInShare($id): ?Account
     {
+        $fields = ['id', 'owner', 'username', 'password', 'frontend_remark', 'last_check', 'check_interval', 'message', 'min_manual_unlock', 'enable'];
+        $optionalFields = [];
+        try {
+            $tableFields = (new Account())->getTableFields();
+            foreach (['account_state', 'cooldown_until', 'last_normal_check'] as $col) {
+                if (in_array($col, $tableFields, true)) {
+                    $fields[] = $col;
+                    $optionalFields[] = $col;
+                }
+            }
+        } catch (\Throwable $e) {
+            $optionalFields = [];
+        }
         $result = Db::name('account')
-            ->field('id,owner,username,password,frontend_remark,last_check,check_interval,message,min_manual_unlock,enable')
+            ->field(implode(',', $fields))
             ->where('id', $id)
             ->find();
         if (!$result) {
@@ -62,6 +75,9 @@ class AccountService extends Service
             $account->last_check = $result['last_check'];
             $account->check_interval = $result['check_interval'];
             $account->min_manual_unlock = $result['min_manual_unlock'];
+            foreach ($optionalFields as $col) {
+                $account->$col = $result[$col] ?? null;
+            }
             return $account;
         }
     }

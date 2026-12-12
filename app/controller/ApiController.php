@@ -189,7 +189,7 @@ class ApiController extends BaseController
             if (!$account || !$account->enable || $account->owner != $share_page->owner) {
                 continue;
             }
-            $keepStatusOnCooldown = (bool)env('SHARE_COOLDOWN_KEEP_STATUS', false);
+            $keepStatusOnCooldown = (bool)env('SHARE_COOLDOWN_KEEP_STATUS', env('app.share_cooldown_keep_status', false));
             $state = AccountStatusPolicy::resolveAccountState($account, null, $keepStatusOnCooldown);
             $accounts[] = [
                 'id' => $account->id,

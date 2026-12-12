@@ -23,7 +23,7 @@ class ShareController extends BaseController
             if (!$account || $account->owner != $share->owner) {
                 continue;
             } else {
-                $keepStatusOnCooldown = (bool)env('SHARE_COOLDOWN_KEEP_STATUS', false);
+                $keepStatusOnCooldown = (bool)env('SHARE_COOLDOWN_KEEP_STATUS', env('app.share_cooldown_keep_status', false));
                 $state = AccountStatusPolicy::resolveAccountState($account, null, $keepStatusOnCooldown);
                 $account->status = $state['share_status'];
                 $account->account_state = $state['code'];

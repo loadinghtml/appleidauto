@@ -240,6 +240,10 @@
             </div>
         </div>
         <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" id="is_backup" name="is_backup" {if !empty($account['is_backup'])}checked{/if}>
+            <label class="form-check-label" for="is_backup">设为备用号（当分享页内主力号全部不可用时自动顶替对外展示）</label>
+        </div>
+        <div class="form-check form-switch mb-3">
             启用账号<input class="form-check-input" type="checkbox"
                                name="enable" {$account->enable?"checked":""}>
         </div>

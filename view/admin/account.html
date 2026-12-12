@@ -30,6 +30,7 @@
                         <div class="acct-primary">
                             <span class="acct-id">#{$account.id}</span>
                             <span class="acct-email">{$account.username}</span>
+                            {if !empty($account['is_backup'])}<span class="badge bg-secondary-lt">备用</span>{/if}
                             <button type="button" class="btn-icon-lite copy-user-btn" data-clipboard-text="{$account.username}" title="复制账号"><i class="far fa-copy"></i></button>
                             <label class="form-check form-switch mb-0 d-inline-flex align-items-center gap-1 ms-1" style="cursor: pointer;">
                                 <input class="form-check-input account-enable-switch" type="checkbox" data-id="{$account.id}" {if $account.enable}checked{/if}>

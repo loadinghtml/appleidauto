@@ -68,6 +68,7 @@ class ApiController extends BaseController
         if (env('task_headless', false)) {
             $data['task_headless'] = true;
         }
+        $data['notify_on_503'] = (bool)env('ALERT_NOTIFY_ON_503', false);
         // 处理通知参数
         $notify_params = $this->app->userService->getNotifyMethods($account_info->owner);
         if (!empty($notify_params)) {
@@ -111,7 +112,8 @@ class ApiController extends BaseController
             $this->request->param('message'),
             $this->request->param('account_state'),
             $this->request->param('cooldown_until'),
-            $this->request->param('proxy_id')
+            $this->request->param('proxy_id'),
+            $this->request->param('appstore_disabled')
         );
         if ($result) {
             return json(['code' => 200, 'msg' => '更新成功', 'status' => true]);
@@ -171,6 +173,15 @@ class ApiController extends BaseController
             return json(['code' => 404, 'msg' => '代理不存在', 'status' => false]);
         }
         if ($proxy_info->updateUse($id) && $proxy_info->setDisable($id)) {
+            if (!$this->app->proxyService->hasOtherHealthyProxy($proxy_info->owner, $id)) {
+                \app\service\NotifyService::sendToUser(
+                    (int)$proxy_info->owner,
+                    '代理池全部不可用告警',
+                    "代理 #{$id}（{$proxy_info->protocol}）已自动禁用，当前代理池内已无可用健康代理，请尽快检查或补充代理。",
+                    'proxy_pool_empty',
+                    1800
+                );
+            }
             return json(['code' => 200, 'msg' => '报告成功', 'status' => true]);
         }
         return json(['code' => 500, 'msg' => '报告失败', 'status' => false]);
@@ -214,8 +225,22 @@ class ApiController extends BaseController
                 'cooldown_until_ts' => $state['cooldown_until_ts'],
                 'last_check' => $account->last_check,
                 'remark' => $account->frontend_remark,
+                '_is_backup' => !empty($account['is_backup']),
             ];
         }
+        $accounts = AccountStatusPolicy::applyBackupFailover(
+            $accounts,
+            static function ($item) {
+                return !empty($item['_is_backup']);
+            },
+            static function ($item) {
+                return ($item['status'] ?? false) === true;
+            }
+        );
+        foreach ($accounts as &$item) {
+            unset($item['_is_backup']);
+        }
+        unset($item);
         if (env("share_random")) {
             shuffle($accounts);
         }

@@ -1,0 +1,28 @@
+<title>安全验证</title>
+<div class="auth-center-shell">
+    <div class="auth-center-card" style="max-width: 420px;">
+        <div class="card">
+            <div class="card-body p-4 text-center">
+                <img src="/favicon.svg?v=20261213" alt="" width="44" height="44" class="mb-3" style="border-radius: 11px;">
+                <h3 class="mb-1" style="font-weight: 700;">访问前请完成人机验证</h3>
+                <p class="text-muted mb-4" style="font-size: 0.86rem;">为防止共享账号被恶意爬取，请先通过安全检查</p>
+                <form method="post" action="/share/{$link}">
+                    {if !empty($sharePassword)}
+                    <input type="hidden" name="password" value="{$sharePassword}">
+                    {/if}
+                    <div class="d-flex justify-content-center mb-3">
+                        <div class="cf-turnstile" data-sitekey="{$siteKey}" data-callback="onTurnstileDone"></div>
+                    </div>
+                    <button type="submit" id="turnstile-submit" class="btn btn-primary w-100 py-2">继续访问</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script>
+    function onTurnstileDone() {
+        var btn = document.getElementById('turnstile-submit');
+        if (btn && btn.form) btn.form.submit();
+    }
+</script>

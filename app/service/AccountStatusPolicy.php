@@ -99,9 +99,26 @@ class AccountStatusPolicy
         $storedCooldownUntil = self::readField($account, 'cooldown_until', null);
         $lastNormalCheck = self::readField($account, 'last_normal_check', null);
         $lastCheck = self::readField($account, 'last_check', null);
+        $appstoreDisabled = !empty(self::readField($account, 'appstore_disabled', 0));
         $lastCheckStr = $lastCheck !== null ? (string)$lastCheck : null;
         $lastCheckTs = ($lastCheckStr !== null && $lastCheckStr !== '') ? strtotime($lastCheckStr) : false;
         $checkInterval = max(1, (int)self::readField($account, 'check_interval', 30));
+
+        if ($appstoreDisabled) {
+            return [
+                'code' => self::STATE_ERROR,
+                'label' => 'App Store 单禁',
+                'share_label' => 'App Store 已禁用',
+                'badge_class' => 'bg-red',
+                'is_normal' => false,
+                'share_status' => false,
+                'is_cooldown' => false,
+                'was_normal' => false,
+                'cooldown_until' => null,
+                'cooldown_until_ts' => null,
+                'appstore_disabled' => true,
+            ];
+        }
 
         if ($message === '正常' && $lastCheckTs !== false && ($now - $lastCheckTs) < (($checkInterval + 2) * 60)) {
             return [
@@ -188,6 +205,35 @@ class AccountStatusPolicy
             'label' => '失败',
             'badge_class' => 'bg-red',
         ];
+    }
+
+    public static function applyBackupFailover(array $items, callable $isBackupFn, callable $isUsableFn): array
+    {
+        if (empty($items)) {
+            return [];
+        }
+        $primary = [];
+        $backup = [];
+        foreach ($items as $item) {
+            if ($isBackupFn($item)) {
+                $backup[] = $item;
+            } else {
+                $primary[] = $item;
+            }
+        }
+        if (empty($primary) || empty($backup)) {
+            return $items;
+        }
+        foreach ($primary as $item) {
+            if ($isUsableFn($item)) {
+                return $primary;
+            }
+        }
+        $usableBackups = array_values(array_filter($backup, $isUsableFn));
+        if (!empty($usableBackups)) {
+            return $usableBackups;
+        }
+        return $primary;
     }
 
     private static function readField($source, string $key, $default = null)

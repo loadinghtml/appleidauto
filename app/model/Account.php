@@ -24,6 +24,8 @@ class Account extends Model
             'email_imap_user',
             'email_imap_pass',
             'enable_block_security_reset',
+            'is_backup',
+            'appstore_disabled',
         ];
         try {
             $tableFields = $this->getTableFields();

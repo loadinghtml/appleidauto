@@ -34,6 +34,15 @@ class ShareController extends BaseController
                 $accounts[] = $account;
             }
         }
+        $accounts = AccountStatusPolicy::applyBackupFailover(
+            $accounts,
+            static function ($acc) {
+                return !empty($acc['is_backup']);
+            },
+            static function ($acc) {
+                return !empty($acc->status);
+            }
+        );
         // 账号随机排序
         if (env("share_random")) {
             shuffle($accounts);

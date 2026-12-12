@@ -151,6 +151,7 @@ class UserController extends BaseController
                 'email_imap_pass' => (string)$this->request->param('email_imap_pass', ''),
                 'enable_block_security_reset' => $this->request->param('enable_block_security_reset') !== null,
                 'min_manual_unlock' => $this->request->param('min_manual_unlock'),
+                'is_backup' => $this->request->param('is_backup') !== null ? 1 : 0,
                 'enable' => $this->request->param('enable') !== null,
             ];
         } catch (Exception $e) {

@@ -51,7 +51,7 @@ class AccountService extends Service
             self::$optionalShareFields = [];
             try {
                 $tableFields = (new Account())->getTableFields();
-                foreach (['account_state', 'cooldown_until', 'last_normal_check'] as $col) {
+                foreach (['account_state', 'cooldown_until', 'last_normal_check', 'is_backup', 'appstore_disabled'] as $col) {
                     if (in_array($col, $tableFields, true)) {
                         self::$optionalShareFields[] = $col;
                     }

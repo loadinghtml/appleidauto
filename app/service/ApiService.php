@@ -17,7 +17,7 @@ class ApiService extends Service
         $this->app->bind('apiService', ApiService::class);
     }
 
-    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null, $proxyId = null): bool
+    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null, $proxyId = null, $appstoreDisabled = null): bool
     {
         $account = new Account();
         $account = $account->fetchByUsername($username);
@@ -82,6 +82,25 @@ class ApiService extends Service
             }
         }
 
+        if (in_array('appstore_disabled', $fields, true)) {
+            if ($appstoreDisabled !== null && $appstoreDisabled !== '') {
+                $isAppStoreDisabled = in_array(strtolower(trim((string)$appstoreDisabled)), ['1', 'true', 'yes'], true);
+                $account->appstore_disabled = $isAppStoreDisabled ? 1 : 0;
+            } elseif ($status && trim((string)$message) === '正常') {
+                $account->appstore_disabled = 0;
+            }
+        }
+        $isAppStoreDisabledNow = in_array('appstore_disabled', $fields, true) && !empty($account->appstore_disabled);
+        if ($isAppStoreDisabledNow) {
+            $status = false;
+            if (strpos($normalizedMessage, 'App Store') === false) {
+                $normalizedMessage = 'App Store 单禁：' . $normalizedMessage;
+            }
+            if ($hasLastNormal) {
+                $account->last_normal_check = null;
+            }
+        }
+
         $account->message = $normalizedMessage;
         $account->last_check = $nowStr;
         $record = new UnlockRecord();
@@ -91,7 +110,17 @@ class ApiService extends Service
             'type' => 'backend',
             'message' => $normalizedMessage
         ]);
-        return $account->save();
+        $saved = $account->save();
+        if ($saved && $isAppStoreDisabledNow) {
+            NotifyService::sendToUser(
+                (int)$account->owner,
+                'App Store 单禁告警',
+                "账号 {$account->username} 检测到 App Store 单禁，已自动从可用列表移出（若配置了备用号将自动顶替）。\n详情：{$normalizedMessage}",
+                'appstore_disabled_' . $account->id,
+                3600
+            );
+        }
+        return $saved;
     }
 
     public function getPassword($username): ?string

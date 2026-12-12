@@ -210,6 +210,9 @@ def start_apple_cooldown():
         seconds = max(seconds, min(7 * 86400, max(0, int(retry_seconds))))
     except (ValueError, TypeError, OverflowError):
         pass
+    # Add 10%-25% jitter to prevent multiple containers from waking up in lockstep after HTTP 503.
+    jitter = int(seconds * random.uniform(0.10, 0.25))
+    seconds = min(7 * 86400, seconds + jitter)
     state.update(failures=failures, until=time.time() + seconds)
     save_apple_cooldown(state)
     return seconds

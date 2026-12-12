@@ -1,23 +1,66 @@
 {include file="user/header"}
 
 <title>用户中心</title>
-<div class="container" style="margin-top: 1%">
-    <div class="card border-dark">
-        <h2 class="card-header">用户中心</h2>
-        <ul class="list-group">
-            <li class="list-group-item">
-                <b>后端API状态</b> {$status=env('backend.enable_api')?"已启用":"未启用"}
-            </li>
-            <li class="list-group-item">
-                <b>用户ID:</b> {$user.id}
-            </li>
-            <li class="list-group-item">
-                <b>账号数量:</b> {$account_count}
-            </li>
-            <li class="list-group-item">
-                <b>分享页数量:</b> {$share_count}
-            </li>
-        </ul>
+<div class="container" style="padding-top: 28px;">
+    <div class="dashboard-hero user-theme">
+        <h1><i class="fab fa-apple"></i> 用户中心</h1>
+        <p>欢迎回来，在这里统一管理你的 Apple ID 账号、分享页与代理池。</p>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-lg-3">
+            <div class="stat-card">
+                <div class="stat-icon blue"><i class="fas fa-id-badge"></i></div>
+                <div>
+                    <div class="stat-label">用户 ID</div>
+                    <div class="stat-value">#{$user.id}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="stat-card">
+                <div class="stat-icon emerald"><i class="fas fa-user-shield"></i></div>
+                <div>
+                    <div class="stat-label">账号数量</div>
+                    <div class="stat-value">{$account_count}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="stat-card">
+                <div class="stat-icon violet"><i class="fas fa-share-nodes"></i></div>
+                <div>
+                    <div class="stat-label">分享页数量</div>
+                    <div class="stat-value">{$share_count}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="stat-card">
+                <div class="stat-icon amber"><i class="fas fa-plug"></i></div>
+                <div>
+                    <div class="stat-label">后端 API 状态</div>
+                    <div class="stat-value" style="font-size: 1.1rem;">
+                        {if env('backend.enable_api')}
+                            <span class="badge bg-green">已启用</span>
+                        {else}
+                            <span class="badge bg-red">未启用</span>
+                        {/if}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">快捷入口</div>
+        <div class="card-body d-flex flex-wrap gap-2">
+            <a href="/user/account" class="btn btn-primary"><i class="fas fa-user me-1"></i>账号管理</a>
+            <a href="/user/account/add" class="btn btn-cyan"><i class="fas fa-plus me-1"></i>添加账号</a>
+            <a href="/user/share" class="btn btn-secondary"><i class="fas fa-share-from-square me-1"></i>分享页管理</a>
+            <a href="/user/proxy" class="btn btn-secondary"><i class="fas fa-earth-asia me-1"></i>代理池管理</a>
+            <a href="/user/record" class="btn btn-secondary"><i class="fas fa-table me-1"></i>任务记录</a>
+        </div>
     </div>
 </div>
 {include file="user/footer"}

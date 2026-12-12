@@ -9,7 +9,7 @@
 推荐直接使用最新安装脚本，会自动生成 `docker-compose.yml` 与 `600` 权限的 `.env`，并支持从旧版 `docker run` 容器平滑迁移与失败自动回滚：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleid_auto/backend/backend/unblocker.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleidauto/backend/backend/unblocker.sh)
 ```
 
 脚本会交互式询问：
@@ -24,8 +24,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleid_auto/bac
 
 ```bash
 mkdir -p /opt/appleauto && cd /opt/appleauto
-curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleid_auto/backend/backend/docker-compose.yml -o docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleid_auto/backend/backend/.env.example -o .env
+curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleidauto/backend/backend/docker-compose.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleidauto/backend/backend/.env.example -o .env
 chmod 600 .env
 # 编辑 .env 填入 API_URL 和 API_KEY
 docker compose up -d

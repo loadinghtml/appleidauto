@@ -13,8 +13,8 @@
 
 1. **拉取代码并安装依赖**：
    ```bash
-   git clone -b v2 https://github.com/loadinghtml/appleid_auto.git
-   cd appleid_auto
+   git clone -b v2 https://github.com/loadinghtml/appleidauto.git
+   cd appleidauto
    composer install --no-dev
    ```
 

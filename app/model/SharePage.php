@@ -14,6 +14,19 @@ class SharePage extends Model
 {
     protected $table = 'share';
     protected $pk = 'id';
+    private static ?bool $hasApiEnableColumn = null;
+
+    public static function hasApiEnableColumn(): bool
+    {
+        if (self::$hasApiEnableColumn === null) {
+            try {
+                self::$hasApiEnableColumn = in_array('api_enable', (new self())->getTableFields(), true);
+            } catch (\Throwable $e) {
+                self::$hasApiEnableColumn = false;
+            }
+        }
+        return self::$hasApiEnableColumn;
+    }
 
     public function addSharePage($data): array
     {
@@ -21,6 +34,9 @@ class SharePage extends Model
             $data['api_allowed_origins'] = ShareOriginPolicy::normalizeWhitelist($data['api_allowed_origins'] ?? '');
         } catch (InvalidArgumentException $e) {
             return ['status' => false, 'msg' => $e->getMessage()];
+        }
+        if (!self::hasApiEnableColumn()) {
+            unset($data['api_enable']);
         }
         if (!$this->accountsBelongToOwner($data)) {
             return ['status' => false, 'msg' => '所选账号不存在或不属于分享页所有者'];
@@ -47,6 +63,9 @@ class SharePage extends Model
             $data['api_allowed_origins'] = ShareOriginPolicy::normalizeWhitelist($data['api_allowed_origins'] ?? '');
         } catch (InvalidArgumentException $e) {
             return ['status' => false, 'msg' => $e->getMessage()];
+        }
+        if (!self::hasApiEnableColumn()) {
+            unset($data['api_enable']);
         }
         if (!$this->accountsBelongToOwner($data)) {
             return ['status' => false, 'msg' => '所选账号不存在或不属于分享页所有者'];
@@ -98,6 +117,20 @@ class SharePage extends Model
         if (!$this->enable) {
             return '此分享页已关闭';
         }
+        return $this->getExpireError();
+    }
+
+    public function getApiAccessError(): string
+    {
+        $apiEnabled = self::hasApiEnableColumn() ? (bool)$this->api_enable : (bool)$this->enable;
+        if (!$apiEnabled) {
+            return '此分享API已关闭';
+        }
+        return $this->getExpireError();
+    }
+
+    private function getExpireError(): string
+    {
         if ($this->expire !== null && $this->expire !== '') {
             $expire = strtotime($this->expire);
             if ($expire === false || $expire <= time()) {

@@ -36,11 +36,15 @@
                 </tr>
                 {/if}
                 {volist name="shares" id="share"}
+                {php}$apiEnabled = isset($share['api_enable']) ? (bool)$share['api_enable'] : (bool)$share['enable'];{/php}
                 <tr>
                     <td>{$share.id}</td>
                     <td>{$share.remark}</td>
                     <td>{$count=count(explode(',',$share.account_list))}</td>
-                    <td>{if $share.enable}<span class="badge bg-green">已开启</span>{else}<span class="badge bg-secondary">已关闭</span>{/if}</td>
+                    <td>
+                        {if $share.enable}<span class="badge bg-green me-1">页面: 开</span>{else}<span class="badge bg-red me-1">页面: 关</span>{/if}
+                        {if $apiEnabled}<span class="badge bg-green">API: 开</span>{else}<span class="badge bg-red">API: 关</span>{/if}
+                    </td>
                     <td>{$share.expire==null?"永不过期":$share.expire}</td>
                     <td>
                         <a class="btn btn-secondary" href="/admin/share/{$share.id}">编辑</a>

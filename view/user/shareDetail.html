@@ -4,10 +4,16 @@
     <h2 class="card-header bg-primary text-white text-center">{$action=="add"?"添加分享页":"编辑分享页"}</h2>
     <form action="" method="post" style="margin: 20px;">
         {:csrf_field()}
+        {php}$apiEnabled = isset($share['api_enable']) ? (bool)$share['api_enable'] : (bool)$share['enable'];{/php}
         <div class="form-check form-switch mb-3">
             <input class="form-check-input" type="checkbox" name="enable" id="share_enable" value="1" {if $share->enable}checked{/if}>
             <label class="form-check-label" for="share_enable">启用分享页</label>
-            <div class="text-muted">关闭后，分享页、分享API和手动解锁均不可访问。可随时重新开启。</div>
+            <div class="text-muted">控制普通分享页（/share/）和页面手动解锁是否可访问，不影响分享API开关。</div>
+        </div>
+        <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" name="api_enable" id="share_api_enable" value="1" {if $apiEnabled}checked{/if}>
+            <label class="form-check-label" for="share_api_enable">启用分享API</label>
+            <div class="text-muted">独立控制分享API（/shareapi/）是否可调用，可与普通分享页分别开启或关闭。</div>
         </div>
         <div class="mb-3">
             <label class="form-label" for="api_allowed_origins">分享API域名白名单</label>

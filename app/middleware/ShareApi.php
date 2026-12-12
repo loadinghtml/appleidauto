@@ -21,7 +21,7 @@ class ShareApi
             return json(['code' => 403, 'status' => false, 'msg' => '请求来源不在API域名白名单中'], 403, $headers);
         }
         $headers['Access-Control-Allow-Origin'] = ShareOriginPolicy::normalizeOrigin($origin);
-        $error = $share->getAccessError();
+        $error = $share->getApiAccessError();
         if ($error !== '') {
             return json(['code' => 403, 'status' => false, 'msg' => $error], 403, $headers);
         }

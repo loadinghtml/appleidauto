@@ -159,6 +159,7 @@ class adminController extends BaseController
                 'share_link' => $this->request->param('share_link'),
                 'account_list' => $accounts,
                 'enable' => $this->request->param('enable') === '1',
+                'api_enable' => $this->request->param('api_enable') === '1',
                 'api_allowed_origins' => $this->request->param('api_allowed_origins', ''),
                 'password' => $this->request->param('password') == "" ? null : $this->request->param('password'),
                 'owner' => $this->request->param('owner'),

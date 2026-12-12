@@ -10,6 +10,8 @@ import time
 import tempfile
 import uuid
 import hashlib
+import imaplib
+from email import message_from_bytes
 from email.utils import parsedate_to_datetime
 from functools import wraps
 from json import loads, dumps
@@ -47,6 +49,88 @@ class AppleHTTP503(Exception):
 
 def human_pause(min_seconds=0.6, max_seconds=1.8):
     time.sleep(random.uniform(min_seconds, max_seconds))
+
+
+def _imap_connect():
+    client = imaplib.IMAP4_SSL(config.email_imap_host, int(config.email_imap_port or 993), timeout=15)
+    client.login(config.email_imap_user or config.username, config.email_imap_pass)
+    client.select("INBOX")
+    return client
+
+
+def get_imap_latest_uid():
+    try:
+        client = _imap_connect()
+        try:
+            status, data = client.uid("search", None, "ALL")
+            if status != "OK" or not data or not data[0]:
+                return 0
+            uids = [int(item) for item in data[0].split() if item.isdigit()]
+            return max(uids) if uids else 0
+        finally:
+            try:
+                client.logout()
+            except BaseException:
+                pass
+    except BaseException as e:
+        logger.warning("[email-unlock] 无法读取 IMAP 收件箱基线 UID: %s", type(e).__name__)
+        return 0
+
+
+def extract_apple_reset_link(raw_email):
+    msg = message_from_bytes(raw_email)
+    sender = str(msg.get("From") or "").lower()
+    if "apple.com" not in sender:
+        return ""
+    texts = []
+    if msg.is_multipart():
+        for part in msg.walk():
+            ctype = (part.get_content_type() or "").lower()
+            if ctype in ("text/html", "text/plain"):
+                payload = part.get_payload(decode=True)
+                if payload:
+                    charset = part.get_content_charset() or "utf-8"
+                    texts.append(payload.decode(charset, errors="ignore"))
+    else:
+        payload = msg.get_payload(decode=True)
+        if payload:
+            charset = msg.get_content_charset() or "utf-8"
+            texts.append(payload.decode(charset, errors="ignore"))
+    pattern = re.compile(r"https://iforgot\.apple\.com/[^\s\"'<>]+", re.I)
+    for text in texts:
+        cleaned = unescape(text)
+        for match in pattern.findall(cleaned):
+            url = match.rstrip(").,;\"'")
+            if len(url) > len("https://iforgot.apple.com/") + 8:
+                return url
+    return ""
+
+
+def fetch_apple_reset_link(since_uid, timeout_seconds=90):
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        try:
+            client = _imap_connect()
+            try:
+                criteria = f"UID {since_uid + 1}:*" if since_uid > 0 else "ALL"
+                status, data = client.uid("search", None, criteria)
+                if status == "OK" and data and data[0]:
+                    uids = [int(item) for item in data[0].split() if item.isdigit() and int(item) > since_uid]
+                    for uid in reversed(uids[-10:]):
+                        f_status, msg_data = client.uid("fetch", str(uid), "(RFC822)")
+                        if f_status == "OK" and msg_data and isinstance(msg_data[0], tuple):
+                            link = extract_apple_reset_link(msg_data[0][1])
+                            if link:
+                                return link
+            finally:
+                try:
+                    client.logout()
+                except BaseException:
+                    pass
+        except BaseException as e:
+            logger.warning("[email-unlock] IMAP 收信重试中 error=%s", type(e).__name__)
+        time.sleep(5)
+    return ""
 
 
 def build_cooldown_scope(config_result=None):
@@ -433,7 +517,7 @@ class API:
 class Config:
     def __init__(self, config_result):
         LOG_CONTEXT["secrets"] = tuple(config_result.get(key) for key in (
-            "password", "proxy_content", "tg_bot_token", "wx_pusher_id", "webhook", "a1", "a2", "a3", "dob")
+            "password", "proxy_content", "tg_bot_token", "wx_pusher_id", "webhook", "a1", "a2", "a3", "dob", "email_imap_pass")
             if isinstance(config_result.get(key), str))
         self.password_length = 10
         self.username = config_result["username"]
@@ -455,6 +539,12 @@ class Config:
         self.enable_check_password_correct = "check_password_correct" in config_result.keys()
         self.enable_delete_devices = "enable_delete_devices" in config_result.keys()
         self.enable_auto_update_password = "enable_auto_update_password" in config_result.keys()
+        self.enable_email_unlock = bool(config_result.get("enable_email_unlock", False))
+        self.email_imap_host = str(config_result.get("email_imap_host") or "").strip()
+        self.email_imap_port = int(config_result.get("email_imap_port") or 993)
+        self.email_imap_user = str(config_result.get("email_imap_user") or self.username).strip()
+        self.email_imap_pass = str(config_result.get("email_imap_pass") or "")
+        self.enable_block_security_reset = bool(config_result.get("enable_block_security_reset", False))
         self.headless = "task_headless" in config_result.keys()
         self.fail_retry = config_result["fail_retry"]
         self.enable = config_result["enable"]
@@ -515,6 +605,10 @@ class Config:
             logger.info(lang_text.checkPassword)
         if self.enable_auto_update_password:
             logger.info(lang_text.autoUpdatePassword)
+        if self.enable_email_unlock:
+            logger.info("已启用 优先邮件解锁（IMAP）")
+        if self.enable_block_security_reset:
+            logger.info("已启用 重置密保屏蔽")
         if self.proxy_id != -1:
             logger.info(f"{lang_text.usingProxyID}: {self.proxy_id}\n{self.proxy}")
         if debug:
@@ -798,11 +892,70 @@ class ID:
         return False
 
     @apple_operation
+    def try_email_unlock(self, container_tag="main"):
+        if not (config.enable_email_unlock and config.email_imap_host and config.email_imap_pass):
+            return False
+        logger.info("[email-unlock] 尝试优先使用邮件解锁")
+        since_uid = get_imap_latest_uid()
+        try:
+            labels = driver.find_elements(By.XPATH, "//authentication-method//label")
+            target = None
+            for label in labels:
+                text = (label.text or "").lower()
+                if "email" in text or "邮件" in text or "邮箱" in text:
+                    target = label
+                    break
+            if target is None:
+                target = driver.find_element(
+                    By.XPATH,
+                    f"/html/body/div[1]/iforgot-v2/app-container/div/iforgot-body/sa/idms-flow/div/{container_tag}/div/authentication-method/div[2]/div[1]/label/span"
+                )
+            target.click()
+            human_pause(0.6, 1.4)
+            WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "action"))).click()
+        except BaseException as e:
+            logger.warning("[email-unlock] 页面未找到邮件解锁选项，回退密保解锁: %s", type(e).__name__)
+            return False
+        ensure_apple_available()
+        logger.info("[email-unlock] 已触发 Apple 发送重置邮件，开始轮询 IMAP 收信")
+        reset_link = fetch_apple_reset_link(since_uid, timeout_seconds=90)
+        if not reset_link:
+            logger.warning("[email-unlock] 等待 Apple 重置邮件超时，将回退密保解锁")
+            return False
+        logger.info("[email-unlock] 已收到重置链接，正在打开重设密码页面")
+        driver.get(reset_link)
+        human_pause(1.0, 2.0)
+        try:
+            driver.find_element(By.CLASS_NAME, "pwdChange").click()
+        except BaseException:
+            pass
+        return self.process_password()
+
+    @apple_operation
+    def block_security_reset(self):
+        if not config.enable_block_security_reset:
+            return True
+        logger.info("[security-guard] 已开启重置密保屏蔽，检查账户安全设置页")
+        try:
+            driver.get("https://appleid.apple.com/account/manage/section/security")
+            human_pause(1.2, 2.2)
+            ensure_apple_available()
+            logger.info("[security-guard] 安全设置页检查完成")
+            return True
+        except AppleHTTP503:
+            raise
+        except BaseException as e:
+            logger.warning("[security-guard] 安全设置页检查跳过: %s", type(e).__name__)
+            return False
+
+    @apple_operation
     def unlock(self):
         if not (self.check()):
             try:
                 driver.find_element(By.CLASS_NAME, "date-input")
             except BaseException:
+                if self.try_email_unlock("main"):
+                    return True
                 # 选择选项
                 try:
                     driver.find_element(By.XPATH,
@@ -830,6 +983,8 @@ class ID:
                 # 填写生日
                 if not self.process_dob():
                     return False
+                if self.try_email_unlock("section"):
+                    return True
                 # 选择选项
                 try:
                     WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.XPATH,
@@ -1848,8 +2003,8 @@ def job():
                             notification(lang_text.FailToChangePassword)
                             reset_result = False
 
-                # 自动删除设备
-                if reset_result and (config.enable_delete_devices or config.enable_check_password_correct):
+                # 自动删除设备 / 密码检查 / 重置密保屏蔽
+                if reset_result and (config.enable_delete_devices or config.enable_check_password_correct or config.enable_block_security_reset):
                     need_login = False
                     login_result = id.login_appleid()
                     # 启用自动重置密码，但密码错误
@@ -1879,6 +2034,11 @@ def job():
                             else:
                                 logger.error(lang_text.LoginFail)
                                 record_error()
+                        if config.enable_block_security_reset:
+                            if need_login and not config.enable_delete_devices:
+                                login_result = id.login_appleid()
+                            if login_result:
+                                id.block_security_reset()
                         if not login_result:
                             job_success = False
             else:

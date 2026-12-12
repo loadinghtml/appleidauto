@@ -54,6 +54,7 @@ CREATE TABLE `proxy` (
   `owner` int(10) unsigned NOT NULL,
   `last_use` datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
   `status` tinyint(1) NOT NULL DEFAULT '1',
+  `cooldown_until` int(10) unsigned DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

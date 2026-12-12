@@ -17,7 +17,7 @@ class ApiService extends Service
         $this->app->bind('apiService', ApiService::class);
     }
 
-    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null): bool
+    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null, $proxyId = null): bool
     {
         $account = new Account();
         $account = $account->fetchByUsername($username);
@@ -55,6 +55,9 @@ class ApiService extends Service
         $untilTs = AccountStatusPolicy::normalizeCooldownTimestamp($cooldownUntil, $now);
         if ($isTemp && $untilTs === null) {
             $untilTs = AccountStatusPolicy::parseCooldownUntil($normalizedMessage, $nowStr);
+        }
+        if ($isTemp && $proxyId !== null && $proxyId !== '' && $untilTs !== null) {
+            $this->app->proxyService->markProxyCooldown($proxyId, $untilTs);
         }
 
         if (in_array('account_state', $fields, true)) {

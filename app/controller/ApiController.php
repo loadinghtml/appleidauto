@@ -81,6 +81,7 @@ class ApiController extends BaseController
                 $data['proxy_id'] = $proxy['id'];
                 $data['proxy_protocol'] = $proxy['protocol'];
                 $data['proxy_content'] = $proxy['content'];
+                $data['has_other_proxy'] = $this->app->proxyService->hasOtherHealthyProxy($account_info->owner, $proxy['id']);
             }
         }
         return json(['code' => 200, 'msg' => '获取成功', 'status' => true, 'data' => $data]);
@@ -99,7 +100,8 @@ class ApiController extends BaseController
             $this->request->param('status') == 'True',
             $this->request->param('message'),
             $this->request->param('account_state'),
-            $this->request->param('cooldown_until')
+            $this->request->param('cooldown_until'),
+            $this->request->param('proxy_id')
         );
         if ($result) {
             return json(['code' => 200, 'msg' => '更新成功', 'status' => true]);

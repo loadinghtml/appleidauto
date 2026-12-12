@@ -32,6 +32,8 @@
                             <input class="form-check-input proxy-status-switch" type="checkbox" data-id="{$proxy.id}" {if $proxy.status}checked{/if}>
                             <span class="proxy-status-label badge {if $proxy.status}bg-green{else}bg-red{/if}">{if $proxy.status}启用{else}禁用{/if}</span>
                         </label>
+                        {php}$proxyCooldown = isset($proxy['cooldown_until']) && (int)$proxy['cooldown_until'] > time() ? date('H:i', (int)$proxy['cooldown_until']) : '';{/php}
+                        {if $proxyCooldown != ''}<span class="badge bg-yellow ms-1">503冷却至 {$proxyCooldown}</span>{/if}
                     </td>
                     <td>{$proxy.last_use}</td>
                     <td>

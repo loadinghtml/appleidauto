@@ -2022,12 +2022,12 @@ def job():
                 login_result = True
             logger.info(lang_text.checkComplete)
 
-            # 更新账号信息
+            # 若密码发生变化则立即上报以防新密码丢失；未改密时延后到整轮检测完成后统一上报一次，避免同轮重复记录
+            reported_normal = False
             if password_changed := (origin_password != id.password):
                 update_account(id.username, id.password)
+                reported_normal = True
                 notification(f"{lang_text.updateSuccess}\n{lang_text.newPassword}{id.password}")
-            elif login_result:
-                update_account(id.username, "")
 
             reset_result = True
             if login_result:
@@ -2038,6 +2038,7 @@ def job():
                         reset_pw_result = id.change_password()
                         if reset_pw_result:
                             update_account(id.username, id.password)
+                            reported_normal = True
                             notification(f"{lang_text.updateSuccess}\n{lang_text.newPassword}{id.password}")
                         else:
                             logger.error(lang_text.FailToChangePassword)
@@ -2069,6 +2070,7 @@ def job():
                             if reset_pw_result:
                                 need_login = True
                                 update_account(id.username, id.password)
+                                reported_normal = True
                                 notification(f"{lang_text.updateSuccess}\n{lang_text.newPassword}{id.password}")
                             else:
                                 logger.error(lang_text.FailToChangePassword)
@@ -2088,6 +2090,8 @@ def job():
                                 id.block_security_reset()
                         if not login_result:
                             job_success = False
+                if reset_result and job_success and not reported_normal:
+                    update_account(id.username, "")
             else:
                 # 解锁失败
                 logger.error(lang_text.UnlockFail)

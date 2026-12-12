@@ -36,7 +36,7 @@ class ProxyService extends Service
             ->field('id,protocol,content')
             ->where('status', 1)
             ->where('owner', $userID)
-            ->orderRand()
+            ->order(['last_use' => 'asc', 'id' => 'asc'])
             ->find();
         if (!$result) {
             return [];

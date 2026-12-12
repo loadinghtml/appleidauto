@@ -389,6 +389,24 @@ class UserController extends BaseController
         return json($result);
     }
 
+    public function proxyToggle($id): Json
+    {
+        $proxy = (new Proxy())->fetch($id);
+        if (!$proxy) {
+            return json(['status' => false, 'msg' => '代理不存在']);
+        }
+        if ($proxy->owner != Session::get('user_id')) {
+            return json(['status' => false, 'msg' => '无权操作']);
+        }
+        $enabled = $this->request->param('status') == '1' ? 1 : 0;
+        $ok = $proxy->updateProxy($proxy->id, ['status' => $enabled]);
+        return json([
+            'status' => $ok,
+            'enabled' => $enabled === 1,
+            'msg' => $ok ? ($enabled === 1 ? '代理已启用' : '代理已禁用') : '状态更新失败'
+        ]);
+    }
+
     public function unlockRecord(): View
     {
         $unlockRecordList = $this->app->unlockService->fetchRecord(Session::get('user_id'));

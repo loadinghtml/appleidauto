@@ -55,6 +55,7 @@ Route::group('user', function () {
     // 代理相关
     Route::get('proxy/add', 'user/proxyAdd');
     Route::post('proxy/add', 'user/proxyUpdate');
+    Route::post('proxy/:id/toggle', 'user/proxyToggle');
     Route::get('proxy/:id', 'user/proxyEdit');
     Route::post('proxy/:id', 'user/proxyUpdate');
     Route::delete('proxy/:id', 'user/proxyDelete');
@@ -104,6 +105,7 @@ Route::group('admin', function () {
     Route::get('share', 'admin/share');
     // 代理相关
     Route::post('proxy/add', 'admin/proxyUpdate');
+    Route::post('proxy/:id/toggle', 'admin/proxyToggle');
     Route::get('proxy/:id', 'admin/proxyEdit');
     Route::post('proxy/:id', 'admin/proxyUpdate');
     Route::delete('proxy/:id', 'admin/proxyDelete');

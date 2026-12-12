@@ -27,7 +27,12 @@
                     <td>{$proxy.id}</td>
                     <td>{$proxy.protocol}</td>
                     <td>{$proxy.content}</td>
-                    <td>{$proxy.status?"启用":"禁用"}</td>
+                    <td>
+                        <label class="form-check form-switch mb-0 d-inline-flex align-items-center gap-2" style="cursor: pointer;">
+                            <input class="form-check-input proxy-status-switch" type="checkbox" data-id="{$proxy.id}" {if $proxy.status}checked{/if}>
+                            <span class="proxy-status-label badge {if $proxy.status}bg-green{else}bg-red{/if}">{if $proxy.status}启用{else}禁用{/if}</span>
+                        </label>
+                    </td>
                     <td>{$proxy.last_use}</td>
                     <td>
                         <a class="btn btn-secondary" href="/admin/proxy/{$proxy.id}">编辑</a>
@@ -42,6 +47,51 @@
     </div>
 </div>
 <script>
+    document.querySelectorAll('.proxy-status-switch').forEach(function (toggle) {
+        toggle.addEventListener('change', function () {
+            var id = toggle.getAttribute('data-id');
+            var enabled = toggle.checked ? '1' : '0';
+            var label = toggle.parentElement.querySelector('.proxy-status-label');
+            toggle.disabled = true;
+            var body = new URLSearchParams();
+            body.append('status', enabled);
+            fetch('/admin/proxy/' + id + '/toggle', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: body.toString()
+            }).then(function (response) {
+                if (!response.ok) throw new Error('HTTP error ' + response.status);
+                return response.json();
+            }).then(function (data) {
+                if (!data.status) throw new Error(data.msg || '状态更新失败');
+                if (label) {
+                    label.textContent = data.enabled ? '启用' : '禁用';
+                    label.className = 'proxy-status-label badge ' + (data.enabled ? 'bg-green' : 'bg-red');
+                }
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'success',
+                    title: data.msg,
+                    showConfirmButton: false,
+                    timer: 1400
+                });
+            }).catch(function (error) {
+                toggle.checked = !toggle.checked;
+                Swal.fire({
+                    title: '更新失败',
+                    text: error.message,
+                    icon: 'error'
+                });
+            }).finally(function () {
+                toggle.disabled = false;
+            });
+        });
+    });
+
     // 找到所有带有.delete-proxy类名的按钮
     var deleteButtons = document.querySelectorAll('.delete-button');
     // 遍历所有按钮并为每个按钮添加一个点击事件监听器

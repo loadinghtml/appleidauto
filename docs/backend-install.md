@@ -47,14 +47,30 @@ docker compose --profile webdriver up -d
 
 ## 后端更新与日常运维
 
-```bash
-# 更新任务端镜像并重建任务容器
-docker pull loadinghtml/appleidauto-unblocker:latest
-docker rm -f $(docker ps -aq --filter ancestor=loadinghtml/appleidauto-unblocker:latest)
-docker compose -f /opt/appleauto/docker-compose.yml restart appleauto
+### 方式一：脚本一键更新（推荐）
 
+自动拉取最新管理端、任务端与 WebDriver 镜像，保留现有 `.env` 配置并重建旧镜像任务容器：
+
+```bash
+# 默认更新 /opt/appleauto
+curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleidauto/backend/backend/unblocker.sh | bash -s -- update
+
+# 如部署在其他目录，可在末尾追加目录路径
+curl -fsSL https://raw.githubusercontent.com/loadinghtml/appleidauto/backend/backend/unblocker.sh | bash -s -- update /你的部署目录
+```
+
+直接运行 `bash unblocker.sh` 也会弹出交互菜单，选择 `2` 即可一键更新。
+
+### 方式二：手动更新与查看日志
+
+```bash
 # 更新管理端镜像
 cd /opt/appleauto && docker compose pull && docker compose up -d
+
+# 更新任务端镜像并重建任务容器
+docker pull loadinghtml/appleidauto-unblocker:latest
+docker rm -f $(docker ps -aq --filter name=^/apple-auto_)
+docker compose -f /opt/appleauto/docker-compose.yml restart appleauto
 
 # 查看日志
 docker logs -f --tail 50 apple-auto_1
@@ -67,8 +83,8 @@ docker logs -f --tail 50 apple-auto_1
 2. 启动指数退避冷却（10 → 20 → 40 → 60 分钟，叠加 10%～25% 随机抖动防止多容器同时惊群；若响应头含 `Retry-After` 则优先遵循）。
 3. 冷却状态按 **任务 + 代理出口** 维度持久化在容器内 `/app/errors/state/cooldown-*.json`：同一代理在冷却期内自动跳过且不启动浏览器；在面板更换新代理后可立即尝试。
 
-如需手动清空某容器的冷却并立即重试：
+如需手动清空某容器的冷却并立即重试（也可直接在面板账号列表点击“重置冷却”）：
 ```bash
-docker exec apple-auto_1 rm -rf /app/errors/state/cooldown-*.json
+docker exec apple-auto_1 rm -rf /app/errors/state
 docker restart apple-auto_1
 ```

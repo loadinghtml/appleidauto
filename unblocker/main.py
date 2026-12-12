@@ -312,20 +312,25 @@ class API:
                 logger.error(result["msg"])
                 return {"status": False}
 
-    def update(self, username, password, status, message):
+    def update(self, username, password, status, message, account_state=None, cooldown_until=None):
         if not LOG_CONTEXT.get("reporting_503"):
             ensure_apple_available()
+        payload = {
+            "username": username,
+            "password": password,
+            "status": status,
+            "message": message
+        }
+        if account_state:
+            payload["account_state"] = str(account_state)
+        if isinstance(cooldown_until, (int, float)) and cooldown_until > 0:
+            payload["cooldown_until"] = int(cooldown_until)
         try:
             result = loads(post(f"{self.url}/api/update_account",
                                 verify=True,
                                 timeout=(5, 30),
                                 headers={'key': self.key},
-                                data={
-                                    "username": username,
-                                    "password": password,
-                                    "status": status,
-                                    "message": message
-                                }).text)
+                                data=payload).text)
         except BaseException as e:
             logger.error(lang_text.failOnPasswordUpdate)
             logger.error(e)
@@ -1877,9 +1882,17 @@ def job():
         minutes = max(1, int((seconds + 59) // 60))
         message = "Apple 暂时不可用（HTTP 503），本次检测未完成，账号状态未确认；已停止当前操作，冷却 %s 分钟后再检测" % minutes
         LOG_CONTEXT["reporting_503"] = True
+        cooldown_until = int(LOG_CONTEXT.get("cooldown", {}).get("until", 0) or 0)
         try:
-            # The legacy API accepts only a boolean task outcome, not an unknown account state.
-            accepted = api.update(id.username, "", False, message)
+            # Keep boolean status for legacy panels while sending optional state/cooldown metadata for aligned panels.
+            accepted = api.update(
+                id.username,
+                "",
+                False,
+                message,
+                account_state="unknown",
+                cooldown_until=cooldown_until,
+            )
             LOG_CONTEXT["temporary_report_accepted"] = bool(accepted)
             logger.info("[apple-503] 临时失败上报 accepted=%s；不更新密码、不禁用账号或代理", bool(accepted))
         finally:

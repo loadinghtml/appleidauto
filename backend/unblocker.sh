@@ -2,8 +2,8 @@
 set -Eeuo pipefail
 
 VERSION="11.45.15"
-BACKEND_IMAGE="loadinghtml/appleidauto-manager:latest"
-UNBLOCKER_IMAGE="loadinghtml/appleidauto-unblocker:latest"
+BACKEND_IMAGE="ghcr.io/loadinghtml/appleidauto-manager:latest"
+UNBLOCKER_IMAGE="ghcr.io/loadinghtml/appleidauto-unblocker:latest"
 WEBDRIVER_IMAGE="selenium/standalone-chrome"
 DEFAULT_INSTALL_DIR="/opt/appleauto"
 managed_names=()
@@ -120,7 +120,7 @@ write_compose_file() {
     cat >"$compose_file" <<'EOF'
 services:
   appleauto:
-    image: loadinghtml/appleidauto-manager:latest
+    image: ghcr.io/loadinghtml/appleidauto-manager:latest
     container_name: appleauto
     restart: always
     network_mode: host
@@ -199,6 +199,12 @@ run_update() {
     env_file="$install_dir/.env"
     [[ -f "$compose_file" ]] || fail "未找到 Compose 文件 | Compose file not found: $compose_file"
     [[ -f "$env_file" ]] || fail "未找到环境配置文件 | Env file not found: $env_file"
+
+    # Migrate legacy Docker Hub manager image reference to GHCR automatically if present
+    if grep -qE 'image:\s*loadinghtml/appleidauto-manager:latest' "$compose_file"; then
+        printf '检测到旧版 Docker Hub 镜像配置，自动迁移为 %s\n' "$BACKEND_IMAGE"
+        sed -i "s|loadinghtml/appleidauto-manager:latest|${BACKEND_IMAGE}|g" "$compose_file"
+    fi
 
     if container_exists webdriver; then
         has_webdriver=true

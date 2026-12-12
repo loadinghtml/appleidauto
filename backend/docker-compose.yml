@@ -1,6 +1,6 @@
 services:
   appleauto:
-    image: loadinghtml/appleidauto-manager:latest
+    image: ghcr.io/loadinghtml/appleidauto-manager:latest
     container_name: appleauto
     restart: always
     network_mode: host

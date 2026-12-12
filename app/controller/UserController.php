@@ -115,6 +115,12 @@ class UserController extends BaseController
         $account->check_interval = 30;
         $account->min_manual_unlock = 0;
         $account->enable = true;
+        $account->enable_email_unlock = false;
+        $account->email_imap_host = '';
+        $account->email_imap_port = 993;
+        $account->email_imap_user = '';
+        $account->email_imap_pass = '';
+        $account->enable_block_security_reset = false;
         return view('/user/accountDetail', ['account' => $account, 'action' => 'add']);
     }
 
@@ -138,6 +144,12 @@ class UserController extends BaseController
                 'enable_check_password_correct' => $this->request->param('enable_check_password_correct') !== null,
                 'enable_delete_devices' => $this->request->param('enable_delete_devices') !== null,
                 'enable_auto_update_password' => $this->request->param('enable_auto_update_password') !== null,
+                'enable_email_unlock' => $this->request->param('enable_email_unlock') !== null,
+                'email_imap_host' => trim((string)$this->request->param('email_imap_host', '')),
+                'email_imap_port' => max(1, (int)$this->request->param('email_imap_port', 993)),
+                'email_imap_user' => trim((string)$this->request->param('email_imap_user', '')),
+                'email_imap_pass' => (string)$this->request->param('email_imap_pass', ''),
+                'enable_block_security_reset' => $this->request->param('enable_block_security_reset') !== null,
                 'min_manual_unlock' => $this->request->param('min_manual_unlock'),
                 'enable' => $this->request->param('enable') !== null,
             ];

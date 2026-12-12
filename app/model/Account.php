@@ -15,6 +15,29 @@ class Account extends Model
     protected $table = 'account';
     protected $pk = 'id';
 
+    private function filterOptionalColumns(array $data): array
+    {
+        $optional = [
+            'enable_email_unlock',
+            'email_imap_host',
+            'email_imap_port',
+            'email_imap_user',
+            'email_imap_pass',
+            'enable_block_security_reset',
+        ];
+        try {
+            $tableFields = $this->getTableFields();
+        } catch (\Throwable $e) {
+            $tableFields = [];
+        }
+        foreach ($optional as $col) {
+            if (!in_array($col, $tableFields, true)) {
+                unset($data[$col]);
+            }
+        }
+        return $data;
+    }
+
     function addAccount($data): array
     {
         if ($this->fetchByUsername($data['username'])) {
@@ -22,6 +45,7 @@ class Account extends Model
         }
         $account = new Account();
         $data['message'] = "未执行任务";
+        $data = $this->filterOptionalColumns($data);
         $account = $account->create($data);
         $backendService = Container::getInstance()->make('backendService');
         $backendResult = $backendService->addTask($account->id);
@@ -112,6 +136,7 @@ class Account extends Model
         } catch (\Throwable $e) {
             // 忽略未迁移表字段探测异常
         }
+        $data = $this->filterOptionalColumns($data);
         $result = [];
         $result['status'] = $account->update($data, ['id' => $id]);
         if ($result['status']) {

@@ -173,7 +173,73 @@
                 </div>
             </div>
         </div>
-        <div class="form-check form-switch">
+        {php}
+            $emailUnlockOn = !empty($account['enable_email_unlock']);
+            $imapHost = $account['email_imap_host'] ?? '';
+            $imapPort = !empty($account['email_imap_port']) ? $account['email_imap_port'] : 993;
+            $imapUser = $account['email_imap_user'] ?? '';
+            $imapPass = $account['email_imap_pass'] ?? '';
+            $blockSecurityOn = !empty($account['enable_block_security_reset']);
+        {/php}
+        <div class="row">
+            <div class="col">
+                <div class="input-group mb-3">
+                    <div class="form-check form-switch">
+                        优先使用邮件解锁（IMAP）<input class="form-check-input" type="checkbox"
+                                               name="enable_email_unlock" {$emailUnlockOn?"checked":""}>
+                        <div class="alert alert-info" role="alert">
+                            <div class="d-flex">
+                                <div><i class="fas fa-circle-info"></i></div>
+                                <div><div class="text-muted">解锁时优先选择“获取电子邮件”并通过 IMAP 自动收取重置链接，减少密保校验请求；失败时自动回退密保解锁。</div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="input-group mb-3">
+                    <div class="form-check form-switch">
+                        重置密保屏蔽<input class="form-check-input" type="checkbox"
+                                           name="enable_block_security_reset" {$blockSecurityOn?"checked":""}>
+                        <div class="alert alert-info" role="alert">
+                            <div class="d-flex">
+                                <div><i class="fas fa-circle-info"></i></div>
+                                <div><div class="text-muted">默认关闭。开启后会在登录后额外校验密保状态以防异常重置；Apple 503 限流期间建议保持关闭。</div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-md-8">
+                <div class="input-group mb-3">
+                    <span class="input-group-text">IMAP 服务器</span>
+                    <input type="text" class="form-control" name="email_imap_host" placeholder="例如 imap.example.com（开启邮件解锁时填写）" autocomplete="off" value="{$imapHost}">
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="input-group mb-3">
+                    <span class="input-group-text">IMAP 端口</span>
+                    <input type="number" class="form-control" name="email_imap_port" min="1" max="65535" value="{$imapPort}">
+                </div>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col">
+                <div class="input-group mb-3">
+                    <span class="input-group-text">IMAP 邮箱账号</span>
+                    <input type="text" class="form-control" name="email_imap_user" placeholder="留空则默认使用上方 Apple ID 邮箱" autocomplete="off" value="{$imapUser}">
+                </div>
+            </div>
+            <div class="col">
+                <div class="input-group mb-3">
+                    <span class="input-group-text">IMAP 密码/授权码</span>
+                    <input type="password" class="form-control" name="email_imap_pass" placeholder="邮箱登录密码或 IMAP 授权码" autocomplete="off" value="{$imapPass}">
+                </div>
+            </div>
+        </div>
+        <div class="form-check form-switch mb-3">
             启用账号<input class="form-check-input" type="checkbox"
                                name="enable" {$account->enable?"checked":""}>
         </div>

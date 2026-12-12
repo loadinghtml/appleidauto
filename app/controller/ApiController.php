@@ -55,6 +55,16 @@ class ApiController extends BaseController
         if ($account_info->enable_auto_update_password) {
             $data['enable_auto_update_password'] = true;
         }
+        if (!empty($account_info->enable_email_unlock)) {
+            $data['enable_email_unlock'] = true;
+            $data['email_imap_host'] = (string)($account_info->email_imap_host ?? '');
+            $data['email_imap_port'] = (int)($account_info->email_imap_port ?? 993);
+            $data['email_imap_user'] = (string)($account_info->email_imap_user ?? '');
+            $data['email_imap_pass'] = (string)($account_info->email_imap_pass ?? '');
+        }
+        if (!empty($account_info->enable_block_security_reset)) {
+            $data['enable_block_security_reset'] = true;
+        }
         if (env('task_headless', false)) {
             $data['task_headless'] = true;
         }

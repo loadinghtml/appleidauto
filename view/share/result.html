@@ -9,12 +9,12 @@
 
     function alert_success() {
         Swal.fire({
+            toast: true,
+            position: 'top-end',
             icon: 'success',
-            title: '已复制',
-            text: '内容已复制到剪贴板',
+            title: '已复制到剪贴板',
             timer: 1200,
-            showConfirmButton: false,
-            timerProgressBar: true
+            showConfirmButton: false
         });
     }
 </script>

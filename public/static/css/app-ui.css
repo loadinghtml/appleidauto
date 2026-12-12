@@ -640,11 +640,14 @@ h1, .h1 {
     color: var(--app-primary);
 }
 
-/* Disable bouncy SweetAlert2 modal & toast animations */
+/* Disable bouncy SweetAlert2 modal, toast & icon animations */
 .swal2-show,
 .swal2-hide,
 .swal2-backdrop-show,
-.swal2-backdrop-hide {
+.swal2-backdrop-hide,
+.swal2-icon *,
+.swal2-icon::before,
+.swal2-icon::after {
     animation: none !important;
 }
 

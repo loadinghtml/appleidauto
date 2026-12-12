@@ -9,23 +9,44 @@ class AccountStatusPolicy
     public const STATE_COOLDOWN = 'cooldown';
     public const STATE_ERROR = 'error';
 
-    public static function normalizeMessage(string $message, ?string $accountState = null, $cooldownUntil = null, ?int $now = null): string
+    public static function normalizeCooldownTimestamp($cooldownUntil, ?int $now = null): ?int
     {
+        if ($cooldownUntil === null || $cooldownUntil === '' || !is_numeric($cooldownUntil)) {
+            return null;
+        }
+        $now = $now ?? time();
+        $untilTs = (int)$cooldownUntil;
+        if ($untilTs > $now - 60 && $untilTs <= $now + 7 * 86400) {
+            return $untilTs;
+        }
+        return null;
+    }
+
+    public static function normalizeMessage(
+        string $message,
+        ?string $accountState = null,
+        $cooldownUntil = null,
+        ?int $now = null,
+        bool $wasNormal = false
+    ): string {
         $normalized = trim($message);
         $now = $now ?? time();
         $state = $accountState !== null ? strtolower(trim($accountState)) : '';
+        $isTemp = ($state === 'unknown') || self::isTemporaryUnavailable($normalized);
 
         if ($state === 'unknown' && !self::isTemporaryUnavailable($normalized)) {
             $normalized = '[暂不可用] ' . $normalized;
         }
 
-        if ($cooldownUntil !== null && $cooldownUntil !== '' && is_numeric($cooldownUntil)) {
-            $untilTs = (int)$cooldownUntil;
-            if ($untilTs > $now - 60 && $untilTs <= $now + 7 * 86400) {
-                $formatted = date('Y-m-d H:i', $untilTs);
-                if (strpos($normalized, '后恢复检测') === false) {
-                    $normalized .= '（预计 ' . $formatted . ' 后恢复检测）';
-                }
+        if ($isTemp && $wasNormal && strpos($normalized, '上次检测正常') === false) {
+            $normalized .= '（上次检测正常）';
+        }
+
+        $untilTs = self::normalizeCooldownTimestamp($cooldownUntil, $now);
+        if ($untilTs !== null) {
+            $formatted = date('Y-m-d H:i:s', $untilTs);
+            if (strpos($normalized, '后恢复检测') === false) {
+                $normalized .= '（预计 ' . $formatted . ' 后恢复检测）';
             }
         }
 
@@ -43,9 +64,16 @@ class AccountStatusPolicy
             || strpos($message, '账号状态未确认') !== false;
     }
 
-    public static function parseCooldownUntil(string $message, ?string $lastCheck = null): ?int
+    public static function parseCooldownUntil(string $message, ?string $lastCheck = null, $storedCooldownUntil = null): ?int
     {
-        if (preg_match('/预计\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*后恢复检测/u', $message, $matches)) {
+        if ($storedCooldownUntil !== null && $storedCooldownUntil !== '' && is_numeric($storedCooldownUntil)) {
+            $ts = (int)$storedCooldownUntil;
+            if ($ts > 0) {
+                return $ts;
+            }
+        }
+
+        if (preg_match('/预计\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?)\s*后恢复检测/u', $message, $matches)) {
             $ts = strtotime($matches[1]);
             if ($ts !== false) {
                 return $ts;
@@ -63,10 +91,13 @@ class AccountStatusPolicy
         return null;
     }
 
-    public static function resolveAccountState($account, ?int $now = null): array
+    public static function resolveAccountState($account, ?int $now = null, bool $keepNormalStatusOnCooldown = false): array
     {
         $now = $now ?? time();
         $message = (string)self::readField($account, 'message', '');
+        $storedState = strtolower(trim((string)self::readField($account, 'account_state', '')));
+        $storedCooldownUntil = self::readField($account, 'cooldown_until', null);
+        $lastNormalCheck = self::readField($account, 'last_normal_check', null);
         $lastCheck = self::readField($account, 'last_check', null);
         $lastCheckStr = $lastCheck !== null ? (string)$lastCheck : null;
         $lastCheckTs = ($lastCheckStr !== null && $lastCheckStr !== '') ? strtotime($lastCheckStr) : false;
@@ -79,25 +110,41 @@ class AccountStatusPolicy
                 'share_label' => '正常',
                 'badge_class' => 'bg-green',
                 'is_normal' => true,
+                'share_status' => true,
                 'is_cooldown' => false,
+                'was_normal' => true,
                 'cooldown_until' => null,
+                'cooldown_until_ts' => null,
             ];
         }
 
-        if (self::isTemporaryUnavailable($message)) {
-            $cooldownTs = self::parseCooldownUntil($message, $lastCheckStr);
+        if ($storedState === 'unknown' || self::isTemporaryUnavailable($message)) {
+            $cooldownTs = self::parseCooldownUntil($message, $lastCheckStr, $storedCooldownUntil);
             if ($cooldownTs === null && $lastCheckTs !== false) {
                 $cooldownTs = $lastCheckTs + max($checkInterval + 2, 10) * 60;
             }
             if ($cooldownTs !== null && $now <= $cooldownTs + 120) {
+                $wasNormal = ($lastNormalCheck !== null && (string)$lastNormalCheck !== '')
+                    || strpos($message, '上次检测正常') !== false;
+                $shareStatus = $keepNormalStatusOnCooldown && $wasNormal;
+                if ($shareStatus) {
+                    $shareLabel = '正常（限流冷却中，暂未复检）';
+                } elseif ($wasNormal) {
+                    $shareLabel = '暂不可用（冷却中，上次检测正常）';
+                } else {
+                    $shareLabel = '暂不可用（冷却中）';
+                }
                 return [
                     'code' => self::STATE_COOLDOWN,
                     'label' => '冷却中',
-                    'share_label' => '暂不可用（冷却中）',
+                    'share_label' => $shareLabel,
                     'badge_class' => 'bg-yellow',
                     'is_normal' => false,
+                    'share_status' => $shareStatus,
                     'is_cooldown' => true,
-                    'cooldown_until' => date('Y-m-d H:i', $cooldownTs),
+                    'was_normal' => $wasNormal,
+                    'cooldown_until' => date('Y-m-d H:i:s', $cooldownTs),
+                    'cooldown_until_ts' => $cooldownTs,
                 ];
             }
         }
@@ -108,8 +155,11 @@ class AccountStatusPolicy
             'share_label' => '异常',
             'badge_class' => 'bg-red',
             'is_normal' => false,
+            'share_status' => false,
             'is_cooldown' => false,
+            'was_normal' => false,
             'cooldown_until' => null,
+            'cooldown_until_ts' => null,
         ];
     }
 

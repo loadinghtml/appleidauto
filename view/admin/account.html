@@ -38,7 +38,7 @@
                     <td>{$account.enable ? "启用" : "禁用"}</td>
                     <td style="white-space: normal; min-width: 220px;">
                         <span class="badge {$statusMeta.badge_class} me-1">{$statusMeta.label}</span>
-                        <span>{$account.message}</span>
+                        {if $account.message != $statusMeta.label}<span>{$account.message}</span>{/if}
                     </td>
                     <td>{$account.last_check}</td>
                     <td>{$account.check_interval}</td>

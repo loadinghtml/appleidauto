@@ -23,12 +23,14 @@ class ShareController extends BaseController
             if (!$account || $account->owner != $share->owner) {
                 continue;
             } else {
-                $state = AccountStatusPolicy::resolveAccountState($account);
-                $account->status = $state['is_normal'];
+                $keepStatusOnCooldown = (bool)env('SHARE_COOLDOWN_KEEP_STATUS', false);
+                $state = AccountStatusPolicy::resolveAccountState($account, null, $keepStatusOnCooldown);
+                $account->status = $state['share_status'];
                 $account->account_state = $state['code'];
                 $account->status_label = $state['share_label'];
                 $account->status_badge = $state['badge_class'];
                 $account->cooldown_until = $state['cooldown_until'];
+                $account->cooldown_until_ts = $state['cooldown_until_ts'];
                 $accounts[] = $account;
             }
         }
@@ -45,6 +47,17 @@ class ShareController extends BaseController
     {
         $id = $request->id;
         $link = $request->link;
+        $account = $this->app->accountService->fetchInShare($id);
+        if ($account) {
+            $state = AccountStatusPolicy::resolveAccountState($account);
+            if ($state['is_cooldown']) {
+                $tip = 'Apple 限流冷却中，暂不可手动解锁';
+                if (!empty($state['cooldown_until'])) {
+                    $tip .= '（预计 ' . $state['cooldown_until'] . ' 后恢复检测）';
+                }
+                return alert('warning', $tip, 2000, '/share/' . $link);
+            }
+        }
         $result = $this->app->unlockService->unlock($id);
         if ($result['status']) {
             return alert('success', '任务已提交，稍后将会自动解锁', 2000, '/share/' . $link);

@@ -58,11 +58,11 @@
                         <p class="card-subtitle mb-2 text-muted" style="line-height: 25px">上次检测时间：{$account->last_check}</p>
                         <p class="card-subtitle mb-2 text-muted" style="line-height: 25px">状态：
                         {if $account->account_state == 'normal'}
-                            <span class="badge bg-green">正常</span>
+                            <span class="badge bg-green">{$account->status_label|default='正常'}</span>
                         {elseif $account->account_state == 'cooldown'}
-                            <span class="badge bg-yellow">暂不可用（冷却中）</span>
+                            <span class="badge bg-yellow">{$account->status_label|default='暂不可用（冷却中）'}</span>
                         {else}
-                            <span class="badge bg-red">异常</span>
+                            <span class="badge bg-red">{$account->status_label|default='异常'}</span>
                         {/if}
                         </p>
                         {if $account->account_state == 'cooldown' && $account->cooldown_until}
@@ -77,11 +77,15 @@
                                 onclick="alert_success()">复制密码
                         </button>
                         {if $account->min_manual_unlock!=0 && env('backend.enable_api')}
-                                <form method="post" action="/share/{$link}/{$account->id}/unlock" style="display:inline">
-                                    {:csrf_field()}
-                                    <input type="hidden" name="password" value="{$sharePassword}">
-                                    <button type="submit" class="btn btn-warning">手动解锁</button>
-                                </form>
+                                {if $account->account_state == 'cooldown'}
+                                    <button type="button" class="btn btn-warning" disabled title="Apple 限流冷却中，暂不可手动解锁">冷却中不可解锁</button>
+                                {else}
+                                    <form method="post" action="/share/{$link}/{$account->id}/unlock" style="display:inline">
+                                        {:csrf_field()}
+                                        <input type="hidden" name="password" value="{$sharePassword}">
+                                        <button type="submit" class="btn btn-warning">手动解锁</button>
+                                    </form>
+                                {/if}
                         {/if}
                     </div>
                 </div>

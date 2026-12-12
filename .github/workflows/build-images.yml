@@ -117,6 +117,8 @@ jobs:
           file: ./unblocker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: false
+          sbom: false
           tags: loadinghtml/appleidauto-unblocker:latest
           cache-from: type=gha,scope=appleauto-unblocker
           cache-to: type=gha,mode=max,scope=appleauto-unblocker
@@ -129,6 +131,8 @@ jobs:
           file: ./backend/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: false
+          sbom: false
           tags: loadinghtml/appleidauto-manager:latest
           cache-from: type=gha,scope=appleidauto-manager
           cache-to: type=gha,mode=max,scope=appleidauto-manager
@@ -186,26 +190,38 @@ jobs:
               jq -r '.manifests[]?.digest // empty' "$body" >> "$new_file" 2>/dev/null || true
             fi
 
-            # 3. Delete superseded digests that are no longer referenced by latest
-            if [[ -s "$old_file" ]]; then
+            # 3. Delete superseded digests via Docker Hub Image Management API
+            if [[ -s "$old_file" && -n "$hub_jwt" ]]; then
+              local ns="${repo%%/*}"
+              local name="${repo#*/}"
+              local manifests_json="[]"
               while IFS= read -r digest; do
                 [[ -n "$digest" ]] || continue
                 if grep -Fxq "$digest" "$new_file"; then
                   echo "[$repo] 保留仍在使用的 digest: ${digest}"
                   continue
                 fi
-                code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
-                  -H "Authorization: Bearer ${reg_token}" \
-                  "https://registry-1.docker.io/v2/${repo}/manifests/${digest}" || true)
-                if [[ "$code" == "202" || "$code" == "200" ]]; then
-                  echo "[$repo] 已删除旧 digest: ${digest}"
-                elif [[ "$code" == "401" || "$code" == "403" ]]; then
-                  echo "[$repo] 删除旧 digest 被拒绝（HTTP ${code}，请确认 DOCKER_PASSWORD 具备 Delete 权限），已跳过"
-                  break
-                else
-                  echo "[$repo] 删除旧 digest 返回 HTTP ${code}: ${digest}"
-                fi
+                manifests_json=$(jq -c --arg r "$name" --arg d "$digest" '. + [{repository: $r, digest: $d}]' <<< "$manifests_json")
               done < "$old_file"
+
+              local del_count
+              del_count=$(jq 'length' <<< "$manifests_json")
+              if ((del_count > 0)); then
+                local del_resp del_body
+                del_body=$(mktemp)
+                code=$(curl -sS -o "$del_body" -w '%{http_code}' -X POST \
+                  -H "Authorization: Bearer ${hub_jwt}" \
+                  -H "Content-Type: application/json" \
+                  -d "$(jq -nc --argjson m "$manifests_json" '{dry_run:false,ignore_warnings:[{warning:"is_active"}],manifests:$m}')" \
+                  "https://hub.docker.com/v2/namespaces/${ns}/delete-images" || true)
+                del_resp=$(cat "$del_body")
+                rm -f "$del_body"
+                if [[ "$code" == "200" || "$code" == "202" ]]; then
+                  echo "[$repo] 已通过 Hub API 删除 ${del_count} 个旧 digest: ${del_resp}"
+                else
+                  echo "[$repo] Hub delete-images 返回 HTTP ${code}（Docker Hub 免费账号或无 Delete 权限的 Token 可能会被限制）: ${del_resp}"
+                fi
+              fi
             fi
             rm -f "$new_file" "$headers" "$body"
           }

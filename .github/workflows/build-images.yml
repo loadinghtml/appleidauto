@@ -152,11 +152,20 @@ jobs:
               fi
             fi
 
-            # 3. List all active images and collect untagged digests not referenced by latest
-            local images_json manifests_json="[]" all_digests
-            images_json=$(curl -sS -H "Authorization: Bearer ${hub_jwt}" \
-              "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/images?status=active&page_size=100" || true)
-            all_digests=$(jq -r '.results[]? | select((.tags | length) == 0) | .digest // empty' <<< "$images_json" 2>/dev/null || true)
+            # 3. List untagged images and collect digests not referenced by latest
+            local img_body img_code manifests_json="[]" all_digests
+            img_body=$(mktemp)
+            img_code=$(curl -sS -o "$img_body" -w '%{http_code}' \
+              -H "Authorization: Bearer ${hub_jwt}" \
+              "https://hub.docker.com/v2/namespaces/${ns}/repositories/${name}/images?currently_tagged=false&page_size=100" || true)
+            if [[ "$img_code" != "200" ]]; then
+              echo "[$repo] 查询无标签镜像失败 HTTP ${img_code}: $(head -c 300 "$img_body")"
+              rm -f "$img_body" "$keep_file" "$headers" "$body"
+              return 0
+            fi
+            all_digests=$(jq -r '.results[]? | select(((.tags // []) | length) == 0) | .digest // empty' "$img_body" 2>/dev/null || true)
+            echo "[$repo] Hub API 返回无标签镜像候选数: $(grep -c '^sha256:' <<< "$all_digests" || true)"
+            rm -f "$img_body"
 
             for digest in $all_digests; do
               [[ -n "$digest" ]] || continue

@@ -113,7 +113,8 @@ class ApiController extends BaseController
             $this->request->param('account_state'),
             $this->request->param('cooldown_until'),
             $this->request->param('proxy_id'),
-            $this->request->param('appstore_disabled')
+            $this->request->param('appstore_disabled'),
+            $this->request->param('ip')
         );
         if ($result) {
             return json(['code' => 200, 'msg' => '更新成功', 'status' => true]);

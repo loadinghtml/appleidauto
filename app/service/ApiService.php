@@ -17,7 +17,7 @@ class ApiService extends Service
         $this->app->bind('apiService', ApiService::class);
     }
 
-    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null, $proxyId = null, $appstoreDisabled = null): bool
+    public function updateAccount($username, $password, $status, $message, $accountState = null, $cooldownUntil = null, $proxyId = null, $appstoreDisabled = null, $exitIp = null): bool
     {
         $account = new Account();
         $account = $account->fetchByUsername($username);
@@ -104,12 +104,19 @@ class ApiService extends Service
         $account->message = $normalizedMessage;
         $account->last_check = $nowStr;
         $record = new UnlockRecord();
-        $record->addRecord([
+        $recordData = [
             'account_id' => $account->id,
             'status' => $status,
             'type' => 'backend',
             'message' => $normalizedMessage
-        ]);
+        ];
+        if ($exitIp !== null && trim((string)$exitIp) !== '') {
+            $cleanIp = trim((string)$exitIp);
+            if (filter_var($cleanIp, FILTER_VALIDATE_IP)) {
+                $recordData['ip'] = $cleanIp;
+            }
+        }
+        $record->addRecord($recordData);
         $saved = $account->save();
         if ($saved && $isAppStoreDisabledNow) {
             NotifyService::sendToUser(

@@ -1,68 +1,159 @@
 {include file="user/header"}
-<div class="container" style="margin-top: 2%; width: auto">
-<div class="card border">
-    <h2 class="card-header bg-primary text-white text-center">{$action=="add"?"添加分享页":"编辑分享页"}</h2>
-    <form action="" method="post" style="margin: 20px;">
-        {:csrf_field()}
-        {php}$apiEnabled = isset($share['api_enable']) ? (bool)$share['api_enable'] : (bool)$share['enable'];{/php}
-        <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" name="enable" id="share_enable" value="1" {if $share->enable}checked{/if}>
-            <label class="form-check-label" for="share_enable">启用分享页</label>
-            <div class="text-muted">控制普通分享页（/share/）和页面手动解锁是否可访问，不影响分享API开关。</div>
+
+<title>{$action=="add"?"添加分享页":"编辑分享页"}</title>
+<div class="container" style="padding-top:28px;">
+    <div class="col-md-12 center-block" style="float: none;">
+        <div class="page-header-bar">
+            <h1>{$action=="add"?"添加分享页":"编辑分享页"}</h1>
+            <a class="btn btn-secondary" href="/user/share">返回列表</a>
         </div>
-        <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" name="api_enable" id="share_api_enable" value="1" {if $apiEnabled}checked{/if}>
-            <label class="form-check-label" for="share_api_enable">启用分享API</label>
-            <div class="text-muted">独立控制分享API（/shareapi/）是否可调用，可与普通分享页分别开启或关闭。</div>
-        </div>
-        <div class="mb-3">
-            <label class="form-label" for="api_allowed_origins">分享API域名白名单</label>
-            <textarea class="form-control" id="api_allowed_origins" name="api_allowed_origins" rows="4" maxlength="8192"
-                      placeholder="https://example.com&#10;https://app.example.com:8443">{$share->api_allowed_origins}</textarea>
-            <div class="text-muted">每行填写一个完整来源（协议、域名及可选端口），不含路径，不支持通配符。留空将禁止所有分享API请求；无来源的请求也会被拒绝。此设置不限制普通分享页访问。</div>
-        </div>
-        <span class="input-group-text" id="account_list">请选择账号</span>
-        <div class="form-check mb-3">
-            {foreach $accounts as $id => $username}
-            {$username} <input class="form-check-input" type="checkbox" role="switch" name="account_list[]"
-                               value="{$id}" {$checked=in_array($id, $share->account_list) ? "checked" : ""}><br>
-            {/foreach}
-        </div>
-        <div class="input-group mb-3">
-            <span class="input-group-text">分享代码</span>
-            <input type="text" class="form-control" name="share_link" value="{$share->share_link}" required
-                   autocomplete="off">
-        </div>
-        <div class="input-group mb-3">
-            <span class="input-group-text" id="password">页面密码</span>
-            <input type="text" class="form-control" name="password" placeholder="留空则不启用密码"
-                   autocomplete="off" value="{$share->password}">
-        </div>
-        <div class="input-group mb-3">
-            <span class="input-group-text" id="remark">备注</span>
-            <input type="text" class="form-control" name="remark" autocomplete="off" value="{$share->remark}">
-        </div>
-        <div class="input-group mb-3">
-            <span class="input-group-text" id="html">HTML内容</span>
-            <textarea name="html" style="width: 100%;" rows="10">{$share->html}</textarea>
-        </div>
-        <div class="input-group mb-3">
-            <span class="input-group-text" id="expire">过期时间</span>
-            <input type="datetime-local" class="form-control" name="expire" value="{$share->expire}">
-        </div>
-        <div class="alert alert-info" role="alert">
-            <div class="d-flex">
-                <div>
-                    <i class="fas fa-circle-info"></i>
-                </div>
-                <div>
-                    <div class="text-muted">过期时间留空表示永不过期</div>
-                </div>
+        <div class="card">
+            <div class="card-body p-4">
+                <form action="" method="post">
+                    {:csrf_field()}
+                    {php}$apiEnabled = isset($share['api_enable']) ? (bool)$share['api_enable'] : (bool)$share['enable'];{/php}
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <div class="p-3 border rounded-3 h-100 bg-light-lt">
+                                <div class="form-check form-switch mb-1">
+                                    <input class="form-check-input" type="checkbox" name="enable" id="share_enable" value="1" {if $share->enable}checked{/if}>
+                                    <label class="form-check-label fw-semibold" for="share_enable">启用分享页</label>
+                                </div>
+                                <div class="text-muted" style="font-size: 0.8rem;">控制普通分享页（/share/）和页面手动解锁是否可访问，不影响分享 API。</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="p-3 border rounded-3 h-100 bg-light-lt">
+                                <div class="form-check form-switch mb-1">
+                                    <input class="form-check-input" type="checkbox" name="api_enable" id="share_api_enable" value="1" {if $apiEnabled}checked{/if}>
+                                    <label class="form-check-label fw-semibold" for="share_api_enable">启用分享 API</label>
+                                </div>
+                                <div class="text-muted" style="font-size: 0.8rem;">独立控制分享 API（/shareapi/）是否可调用，可与普通分享页分别开关。</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="account-picker">
+                            <div class="account-picker-head">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="fw-semibold" style="font-size: 0.9rem;">选择分享账号</span>
+                                    <span class="badge bg-secondary-lt" id="picker-count">已选 0</span>
+                                </div>
+                                <div class="account-picker-tools">
+                                    <input type="text" id="picker-search" class="form-control account-picker-search" placeholder="搜索账号...">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="picker-select-all">全选</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="picker-clear-all">清空</button>
+                                </div>
+                            </div>
+                            <div class="account-picker-grid" id="picker-grid">
+                                {foreach $accounts as $id => $username}
+                                {php}$isChecked = in_array($id, $share->account_list);{/php}
+                                <label class="account-picker-item {if $isChecked}is-selected{/if}" data-search="{$username} {$id}">
+                                    <input class="form-check-input picker-checkbox" type="checkbox" name="account_list[]" value="{$id}" {if $isChecked}checked{/if}>
+                                    <span class="acct-id">#{$id}</span>
+                                    <span class="account-picker-name">{$username}</span>
+                                </label>
+                                {/foreach}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="share_link">分享代码</label>
+                            <input type="text" class="form-control" id="share_link" name="share_link" value="{$share->share_link}" required autocomplete="off">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="password">页面密码</label>
+                            <input type="text" class="form-control" id="password" name="password" placeholder="留空则不启用密码" autocomplete="off" value="{$share->password}">
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="remark">备注</label>
+                            <input type="text" class="form-control" id="remark" name="remark" autocomplete="off" value="{$share->remark}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="expire">过期时间</label>
+                            <input type="datetime-local" class="form-control" id="expire" name="expire" value="{$share->expire}">
+                            <div class="text-muted mt-1" style="font-size: 0.78rem;">留空表示永不过期</div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="api_allowed_origins">分享 API 域名白名单</label>
+                        <textarea class="form-control" id="api_allowed_origins" name="api_allowed_origins" rows="3" maxlength="8192"
+                                  placeholder="https://example.com&#10;https://app.example.com:8443">{$share->api_allowed_origins}</textarea>
+                        <div class="text-muted mt-1" style="font-size: 0.8rem;">每行填写一个完整来源（协议、域名及可选端口），不含路径与通配符。留空将拒绝所有分享 API 请求，不影响普通分享页。</div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label" for="html">页面自定义 HTML</label>
+                        <textarea class="form-control font-monospace" id="html" name="html" rows="6" style="font-size: 0.84rem;">{$share->html}</textarea>
+                    </div>
+
+                    <input type="hidden" name="action" value="{$action}">
+                    <div class="d-flex gap-2">
+                        <button type="submit" name="submit" class="btn btn-primary px-4">{$action=="add"?"添加":"保存"}</button>
+                        <a class="btn btn-secondary" href="/user/share">取消</a>
+                    </div>
+                </form>
             </div>
         </div>
-        <input type="hidden" name="action" value="{$action}">
-        <input type="submit" name="submit" class="btn btn-primary btn-block" value="{$action=="add"?"添加":"保存"}">
-    </form>
+    </div>
 </div>
-</div>
+<script>
+    (function () {
+        var grid = document.getElementById('picker-grid');
+        var countEl = document.getElementById('picker-count');
+        var searchEl = document.getElementById('picker-search');
+        if (!grid) return;
+
+        function syncState() {
+            var items = grid.querySelectorAll('.account-picker-item');
+            var checked = 0;
+            items.forEach(function (item) {
+                var cb = item.querySelector('.picker-checkbox');
+                var on = cb && cb.checked;
+                item.classList.toggle('is-selected', on);
+                if (on) checked++;
+            });
+            if (countEl) countEl.textContent = '已选 ' + checked + ' / ' + items.length;
+        }
+
+        grid.addEventListener('change', syncState);
+
+        document.getElementById('picker-select-all').addEventListener('click', function () {
+            grid.querySelectorAll('.account-picker-item').forEach(function (item) {
+                if (item.style.display !== 'none') {
+                    var cb = item.querySelector('.picker-checkbox');
+                    if (cb) cb.checked = true;
+                }
+            });
+            syncState();
+        });
+
+        document.getElementById('picker-clear-all').addEventListener('click', function () {
+            grid.querySelectorAll('.picker-checkbox').forEach(function (cb) {
+                cb.checked = false;
+            });
+            syncState();
+        });
+
+        if (searchEl) {
+            searchEl.addEventListener('input', function () {
+                var kw = searchEl.value.trim().toLowerCase();
+                grid.querySelectorAll('.account-picker-item').forEach(function (item) {
+                    var hay = (item.getAttribute('data-search') || '').toLowerCase();
+                    item.style.display = (!kw || hay.indexOf(kw) !== -1) ? '' : 'none';
+                });
+            });
+        }
+
+        syncState();
+    })();
+</script>
 {include file="user/footer"}

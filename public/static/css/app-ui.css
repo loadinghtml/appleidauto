@@ -734,3 +734,82 @@ h1, .h1 {
     font-size: 0.78rem;
     border-radius: 7px;
 }
+
+/* Share page account picker */
+.account-picker {
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: #f8fafc;
+    overflow: hidden;
+}
+
+.account-picker-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.75rem 1rem;
+    background: #ffffff;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.account-picker-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.account-picker-search {
+    width: 190px;
+    padding: 0.28rem 0.65rem;
+    font-size: 0.82rem;
+    border-radius: 7px;
+}
+
+.account-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.6rem;
+    padding: 0.85rem;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.account-picker-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    cursor: pointer;
+    margin: 0;
+    user-select: none;
+}
+
+.account-picker-item:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+
+.account-picker-item.is-selected {
+    border-color: #2563eb;
+    background: #eff6ff;
+}
+
+.account-picker-item input[type="checkbox"] {
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.account-picker-name {
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--app-text);
+    word-break: break-all;
+    line-height: 1.35;
+}

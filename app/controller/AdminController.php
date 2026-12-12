@@ -7,6 +7,7 @@ use app\BaseController;
 use app\model\Account;
 use app\model\Proxy;
 use app\model\SharePage;
+use app\model\UnlockRecord;
 use app\model\User;
 use Exception;
 use think\response\Json;
@@ -281,6 +282,16 @@ class adminController extends BaseController
     {
         $unlockRecordList = $this->app->unlockService->fetchRecord();
         return view('/admin/unlockRecord', ['unlockRecords' => $unlockRecordList]);
+    }
+
+    public function clearUnlockRecord(): string
+    {
+        try {
+            (new UnlockRecord())->truncate();
+            return alert("success", "任务记录已清空", "2000", "/admin/record");
+        } catch (Exception $e) {
+            return alert("error", "清空失败", "2000", "/admin/record");
+        }
     }
 
 }

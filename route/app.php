@@ -110,6 +110,7 @@ Route::group('admin', function () {
     Route::get('proxy', 'admin/proxy');
     // 任务记录
     Route::get('record', 'admin/unlockRecord');
+    Route::post('record/clear', 'admin/clearUnlockRecord');
 })->middleware([Admin::class, Csrf::class]);
 
 // 注册API

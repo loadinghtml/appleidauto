@@ -45,18 +45,34 @@ class AppleHTTP503(Exception):
     """A transport failure is not evidence of an invalid or locked account."""
 
 
-def cooldown_state_path():
+def build_cooldown_scope(config_result=None):
+    if isinstance(config_result, dict):
+        proxy_protocol = str(config_result.get("proxy_protocol") or "").strip()
+        proxy_content = str(config_result.get("proxy_content") or "").strip()
+        proxy_id = config_result.get("proxy_id")
+        if proxy_protocol and proxy_content:
+            return f"proxy:{proxy_id}:{proxy_protocol}:{proxy_content}"
+    return "direct"
+
+
+def cooldown_state_path(scope=None):
     root = os.path.abspath(os.environ.get("APPLEAUTO_ERROR_DIR") or "errors")
     directory = os.path.join(root, "state")
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    key = hashlib.sha256((str(args.api_url) + "\n" + str(args.taskid)).encode()).hexdigest()[:24]
+    effective_scope = scope if scope is not None else LOG_CONTEXT.get("cooldown_scope", "direct")
+    raw_key = f"{args.api_url}\n{args.taskid}\n{effective_scope}"
+    key = hashlib.sha256(raw_key.encode()).hexdigest()[:24]
     return os.path.join(directory, "cooldown-" + key + ".json")
 
 
-def load_apple_cooldown():
-    state = LOG_CONTEXT.setdefault("cooldown", {})
+def load_apple_cooldown(scope=None):
+    effective_scope = scope if scope is not None else LOG_CONTEXT.get("cooldown_scope", "direct")
+    LOG_CONTEXT["cooldown_scope"] = effective_scope
+    cache = LOG_CONTEXT.setdefault("cooldown_by_scope", {})
+    state = cache.setdefault(effective_scope, {"until": 0, "failures": 0})
+    LOG_CONTEXT["cooldown"] = state
     try:
-        with open(cooldown_state_path(), encoding="utf-8") as handle:
+        with open(cooldown_state_path(effective_scope), encoding="utf-8") as handle:
             stored = loads(handle.read(4096))
         if isinstance(stored, dict) and isinstance(stored.get("until"), (int, float)) and isinstance(stored.get("failures"), int):
             # State contains timing and counters only; never credentials or proxy URLs.
@@ -70,10 +86,14 @@ def load_apple_cooldown():
     return state
 
 
-def save_apple_cooldown(state):
+def save_apple_cooldown(state, scope=None):
+    effective_scope = scope if scope is not None else LOG_CONTEXT.get("cooldown_scope", "direct")
+    cache = LOG_CONTEXT.setdefault("cooldown_by_scope", {})
+    cache[effective_scope] = dict(state)
+    LOG_CONTEXT["cooldown"] = cache[effective_scope]
     temporary = None
     try:
-        destination = cooldown_state_path()
+        destination = cooldown_state_path(effective_scope)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(destination), delete=False) as handle:
             temporary = handle.name
             handle.write(dumps({"until": state.get("until", 0), "failures": state.get("failures", 0)}))
@@ -1749,12 +1769,6 @@ def job():
     started = time.monotonic()
     logger.info("[task-start] 开始任务 version=%s", VERSION)
     schedule.clear()
-    remaining = max(0, load_apple_cooldown().get("until", 0) - time.time())
-    if remaining > 0:
-        minutes = max(1, int((remaining + 59) // 60))
-        schedule.every(minutes).minutes.do(job)
-        logger.info("[task-end] success=False outcome=cooldown remaining=%ss next_run=%smin；不启动浏览器、不重复上报", int(remaining), minutes)
-        return
     api = API(args.api_url, args.api_key)
     config_result = api.get_config(args.taskid)
     if not config_result["status"]:
@@ -1762,6 +1776,13 @@ def job():
         logger.error(lang_text.getAPIFail)
         schedule.every(10).minutes.do(job)
         logger.info(lang_text.nextRun(10))
+        return
+    cooldown_scope = build_cooldown_scope(config_result)
+    remaining = max(0, load_apple_cooldown(cooldown_scope).get("until", 0) - time.time())
+    if remaining > 0:
+        minutes = max(1, int((remaining + 59) // 60))
+        schedule.every(minutes).minutes.do(job)
+        logger.info("[task-end] success=False outcome=cooldown remaining=%ss next_run=%smin；不启动浏览器、不重复上报", int(remaining), minutes)
         return
     config = Config(config_result)
     if (not config.enable) and (not debug):

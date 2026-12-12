@@ -62,4 +62,11 @@ class BackendService extends Service
         $backendToken = env('backend.token');
         return $this->setCurl($backendUrl, $backendToken, "removeTask", $id);
     }
+
+    public function resetCooldown($id): array
+    {
+        $backendUrl = env('backend.api_url');
+        $backendToken = env('backend.token');
+        return $this->setCurl($backendUrl, $backendToken, "resetCooldown", $id);
+    }
 }

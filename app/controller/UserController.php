@@ -183,6 +183,20 @@ class UserController extends BaseController
         }
     }
 
+    public function accountResetCooldown($id): string
+    {
+        $account = new Account();
+        $account = $account->fetch($id);
+        if (!$account) {
+            return alert("error", "账号不存在", "2000", "/user/account");
+        }
+        if ($account->owner != Session::get('user_id')) {
+            return alert("error", "无权操作", "2000", "/user/account");
+        }
+        $result = $account->resetCooldown($id);
+        return alert($result['status'] ? "success" : "warning", $result['msg'], "2000", "/user/account");
+    }
+
     public function accountDelete($id): Json
     {
         $account = new Account();

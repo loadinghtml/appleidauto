@@ -132,4 +132,36 @@ class Account extends Model
     {
         return $this->column('id');
     }
+
+    function resetCooldown($id): array
+    {
+        $account = $this->fetch($id);
+        if (!$account) {
+            return ['status' => false, 'msg' => '账号不存在'];
+        }
+        $updateData = [];
+        try {
+            $tableFields = $this->getTableFields();
+            if (in_array('cooldown_until', $tableFields, true)) {
+                $updateData['cooldown_until'] = null;
+            }
+            if (in_array('account_state', $tableFields, true) && ($account->account_state ?? null) === 'unknown') {
+                $updateData['account_state'] = null;
+            }
+        } catch (\Throwable $e) {
+            // 忽略未迁移表字段探测异常
+        }
+        if (\app\service\AccountStatusPolicy::isTemporaryUnavailable((string)$account->message)) {
+            $updateData['message'] = '冷却已重置，等待重新检测';
+        }
+        if (!empty($updateData)) {
+            $account->update($updateData, ['id' => $id]);
+        }
+        $backendService = Container::getInstance()->make('backendService');
+        $backendResult = $backendService->resetCooldown($id);
+        if ($backendResult['status']) {
+            return ['status' => true, 'msg' => '冷却已重置，任务将立即重新检测'];
+        }
+        return ['status' => false, 'msg' => '面板冷却已清除，但后端接口调用失败：' . $backendResult['msg']];
+    }
 }

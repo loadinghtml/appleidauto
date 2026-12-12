@@ -40,6 +40,7 @@ Route::group('user', function () {
     Route::get('account/add', 'user/accountAdd');
     Route::post('account/add', 'user/accountUpdate');
     Route::post('account/:id/restart', 'user/accountRestart');
+    Route::post('account/:id/reset-cooldown', 'user/accountResetCooldown');
     Route::get('account/:id', 'user/accountEdit');
     Route::post('account/:id', 'user/accountUpdate');
     Route::delete('account/:id', 'user/accountDelete');
@@ -83,6 +84,7 @@ Route::group('admin', function () {
     Route::post('info', 'admin/updateUser');
     // 账号相关
     Route::post('account/:id/restart', 'admin/accountRestart');
+    Route::post('account/:id/reset-cooldown', 'admin/accountResetCooldown');
     Route::post('account/add', 'admin/accountUpdate');
     Route::get('account/:id', 'admin/accountEdit');
     Route::post('account/:id', 'admin/accountUpdate');

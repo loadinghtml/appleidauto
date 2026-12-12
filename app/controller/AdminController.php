@@ -266,6 +266,17 @@ class adminController extends BaseController
         }
     }
 
+    public function accountResetCooldown($id): string
+    {
+        $account = new Account();
+        $account = $account->fetch($id);
+        if (!$account) {
+            return alert("error", "账号不存在", "2000", "/admin/account");
+        }
+        $result = $account->resetCooldown($id);
+        return alert($result['status'] ? "success" : "warning", $result['msg'], "2000", "/admin/account");
+    }
+
     public function unlockRecord(): View
     {
         $unlockRecordList = $this->app->unlockService->fetchRecord();

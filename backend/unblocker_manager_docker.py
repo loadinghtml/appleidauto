@@ -113,6 +113,7 @@ class local_docker:
                 image=image_name,
                 name=container_name,
                 detach=True,
+                network_mode="host",
                 environment=environment,
                 restart_policy=restart_policy,
                 log_config=log_config

@@ -2,7 +2,7 @@ class zh_cn:
     def __init__(self):
         self.normal = "正常"
         self.ErrorRetrievingConfig = "获取配置失败"
-        self.launch = "启动AppleID_Auto"
+        self.launch = "启动AppleIDAuto"
         self.failOnPasswordUpdate = "更新密码失败"
         self.failOnRetrievingPassword = "获取密码失败"
         self.failOnMessageUpdate = "更新消息失败"
@@ -93,7 +93,7 @@ class en_us:
     def __init__(self):
         self.normal = "Normal"
         self.ErrorRetrievingConfig = "Error retrieving config"
-        self.launch = "Launch AppleID_Auto"
+        self.launch = "Launch AppleIDAuto"
         self.failOnPasswordUpdate = "Password update failed"
         self.failOnRetrievingPassword = "Retrieving password failed"
         self.failOnMessageUpdate = "Message update failed"
@@ -185,7 +185,7 @@ class vi_vn:
     def __init__(self):
         self.normal = "Bình thường"
         self.ErrorRetrievingConfig = "Lỗi khi truy xuất cấu hình"
-        self.launch = "Khởi động AppleID_Auto"
+        self.launch = "Khởi động AppleIDAuto"
         self.failOnPasswordUpdate = "Cập nhật mật khẩu thất bại"
         self.failOnRetrievingPassword = "Lấy mật khẩu thất bại"
         self.failOnMessageUpdate = "Cập nhật tin nhắn thất bại"

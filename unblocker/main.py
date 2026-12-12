@@ -45,6 +45,10 @@ class AppleHTTP503(Exception):
     """A transport failure is not evidence of an invalid or locked account."""
 
 
+def human_pause(min_seconds=0.6, max_seconds=1.8):
+    time.sleep(random.uniform(min_seconds, max_seconds))
+
+
 def build_cooldown_scope(config_result=None):
     if isinstance(config_result, dict):
         proxy_protocol = str(config_result.get("proxy_protocol") or "").strip()
@@ -335,7 +339,7 @@ class API:
                 logger.error(result["msg"])
                 return {"status": False}
 
-    def update(self, username, password, status, message, account_state=None, cooldown_until=None):
+    def update(self, username, password, status, message, account_state=None, cooldown_until=None, proxy_id=None):
         if not LOG_CONTEXT.get("reporting_503"):
             ensure_apple_available()
         payload = {
@@ -348,6 +352,8 @@ class API:
             payload["account_state"] = str(account_state)
         if isinstance(cooldown_until, (int, float)) and cooldown_until > 0:
             payload["cooldown_until"] = int(cooldown_until)
+        if isinstance(proxy_id, int) and proxy_id > 0:
+            payload["proxy_id"] = proxy_id
         try:
             result = loads(post(f"{self.url}/api/update_account",
                                 verify=True,
@@ -439,6 +445,7 @@ class Config:
         self.check_interval = config_result["check_interval"]
         self.webdriver = config_result["webdriver"]
         self.proxy_id = config_result["proxy_id"] if "proxy_id" in config_result.keys() else -1
+        self.has_other_proxy = bool(config_result.get("has_other_proxy", False))
         self.proxy_type = config_result["proxy_protocol"] if "proxy_protocol" in config_result.keys() else ""
         self.proxy_content = config_result["proxy_content"] if "proxy_content" in config_result.keys() else ""
         self.tg_chat_id = config_result["tg_chat_id"] if "tg_chat_id" in config_result.keys() else ""
@@ -644,10 +651,11 @@ class ID:
         try:
             WebDriverWait(driver, 7).until(
                 EC.presence_of_element_located((By.CLASS_NAME, "iforgot-apple-id")))
-            time.sleep(1)
+            human_pause(0.8, 1.8)
             input_element = driver.find_element(By.CLASS_NAME, "iforgot-apple-id")
             for char in self.username:
                 input_element.send_keys(char)
+            human_pause(0.6, 1.4)
         except BaseException:
             logger.error(lang_text.failOnRetrievingPage)
             if config.proxy != "":
@@ -671,7 +679,7 @@ class ID:
             logger.info("[captcha-submit] 开始第 %s 轮验证码处理", captcha_attempt)
             if not self.process_verify():
                 return False
-            time.sleep(1)
+            human_pause(0.7, 1.6)
             submit_started = time.monotonic()
             logger.info("[captcha-submit] 点击 Continue（不记录账号或验证码请求内容）")
             WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.CLASS_NAME, "button-primary"))).click()
@@ -1728,22 +1736,19 @@ def record_error():
 
 
 def get_ip():
-    global driver
-    try:
-        driver.get("https://api.ip.sb/ip")
-        ip_address = WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "pre"))).text
-        logger.info(f"IP: {ip_address}")
-        return ip_address
-    except BaseException:
+    proxies = {"http": config.requests_proxy, "https": config.requests_proxy} if getattr(config, "requests_proxy", "") else None
+    headers = {"User-Agent": "curl/8.0"}
+    for url in ("https://api.ip.sb/ip", "https://myip.ipip.net/s"):
         try:
-            # 尝试ipip.net
-            driver.get("https://myip.ipip.net/s")
-            ip_address = WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.TAG_NAME, "pre"))).text
-            logger.info(f"IP: {ip_address}")
-            return ip_address
+            response = get(url, proxies=proxies, headers=headers, timeout=5)
+            ip_address = response.text.strip()
+            if response.status_code == 200 and ip_address:
+                logger.info(f"IP: {ip_address}")
+                return ip_address
         except BaseException:
-            logger.error(lang_text.getIPFail)
-            return ""
+            continue
+    logger.error(lang_text.getIPFail)
+    return ""
 
 
 def update_account(username, password):
@@ -1909,7 +1914,7 @@ def job():
         LOG_CONTEXT["reporting_503"] = True
         cooldown_until = int(LOG_CONTEXT.get("cooldown", {}).get("until", 0) or 0)
         try:
-            # Keep boolean status for legacy panels while sending optional state/cooldown metadata for aligned panels.
+            # Keep boolean status for legacy panels while sending optional state/cooldown/proxy metadata for aligned panels.
             accepted = api.update(
                 id.username,
                 "",
@@ -1917,6 +1922,7 @@ def job():
                 message,
                 account_state="unknown",
                 cooldown_until=cooldown_until,
+                proxy_id=config.proxy_id if getattr(config, "proxy_id", -1) > 0 else None,
             )
             LOG_CONTEXT["temporary_report_accepted"] = bool(accepted)
             logger.info("[apple-503] 临时失败上报 accepted=%s；不更新密码、不禁用账号或代理", bool(accepted))
@@ -1936,9 +1942,17 @@ def job():
     else:
         next_time = config.check_interval
     if LOG_CONTEXT.get("apple_503"):
-        remaining = max(0, LOG_CONTEXT["cooldown"].get("until", 0) - time.time())
-        next_time = max(next_time, max(1, int((remaining + 59) // 60)))
+        streak = int(LOG_CONTEXT.get("proxy_503_streak", 0))
+        if getattr(config, "proxy_id", -1) > 0 and getattr(config, "has_other_proxy", False) and streak < 2:
+            LOG_CONTEXT["proxy_503_streak"] = streak + 1
+            next_time = 2
+            logger.info("[apple-503] 当前代理已进入冷却，2分钟后切换其他健康代理重试 (attempt=%s/2)", streak + 1)
+        else:
+            LOG_CONTEXT["proxy_503_streak"] = 0
+            remaining = max(0, LOG_CONTEXT["cooldown"].get("until", 0) - time.time())
+            next_time = max(next_time, max(1, int((remaining + 59) // 60)))
     elif job_success:
+        LOG_CONTEXT["proxy_503_streak"] = 0
         LOG_CONTEXT["cooldown"] = {"until": 0, "failures": 0}
         save_apple_cooldown(LOG_CONTEXT["cooldown"])
     schedule.every(next_time).minutes.do(job)

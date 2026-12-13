@@ -1,10 +1,14 @@
 {include file="user/header"}
 
 <title>个人信息</title>
-<div class="container" style="margin-top: 2%; width: auto;">
-<div class="card border-dark">
-    <h4 class="card-header bg-primary text-white text-center">个人信息</h4>
-    <form action="" method="post" style="margin: 20px;">
+<div class="container" style="padding-top:28px;">
+    <div class="col-md-12 center-block" style="float: none;">
+        <div class="page-header-bar">
+            <h1>个人信息</h1>
+        </div>
+        <div class="card">
+            <div class="card-body p-4">
+                <form action="" method="post">
         {:csrf_field()}
         <div class="input-group mb-3">
             <span class="input-group-text" id="username">用户名</span>
@@ -26,7 +30,7 @@
         <div class="input-group mb-3">
             <span class="input-group-text" id="wx_pusher_id">微信pushplus Token</span>
             <input type="text" class="form-control" name="wx_pusher_id" value="{$user->wx_pusher_id}">
-            <a href="https://www.pushplus.plus/push1.html" class="btn btn-lime" target="_blank">获取Token</a>
+            <a href="https://www.pushplus.plus/push1.html" class="btn btn-secondary" target="_blank">获取Token</a>
         </div>
         <div class="input-group mb-3">
             <span class="input-group-text" id="webhook">Webhook</span>
@@ -34,6 +38,8 @@
         </div>
         <input type="submit" class="btn btn-primary" name="submit" value="保存">
     </form>
-</div>
+            </div>
+        </div>
+    </div>
 </div>
 {include file="user/footer"}

@@ -13,8 +13,8 @@
                     {if $errorTitle == '密码错误'}
                     <a href="javascript:void(0)" onclick="window.location.replace(window.location.pathname)" class="btn btn-primary flex-fill">重新输入密码</a>
                     {else}
-                    <button type="button" id="error-back-btn" class="btn btn-primary flex-fill">返回上一页</button>
-                    <button type="button" onclick="window.location.reload()" class="btn btn-secondary">刷新</button>
+                    <a id="error-back-btn" href="javascript:void(0)" class="btn btn-secondary d-none">返回上一页</a>
+                    <button type="button" onclick="window.location.reload()" class="btn btn-primary flex-fill">刷新重试</button>
                     {/if}
                 </div>
             </div>
@@ -24,17 +24,15 @@
 <script>
     (function () {
         var backBtn = document.getElementById('error-back-btn');
-        if (!backBtn) return;
-        var hasReferrer = document.referrer && document.referrer !== window.location.href;
-        if (!hasReferrer && window.history.length <= 1) {
-            backBtn.textContent = '返回首页';
-        }
-        backBtn.addEventListener('click', function () {
-            if (hasReferrer || window.history.length > 1) {
-                window.history.back();
-            } else {
-                window.location.replace('/');
+        if (!backBtn || !document.referrer) return;
+        try {
+            var refUrl = new URL(document.referrer);
+            var curUrl = new URL(window.location.href);
+            // 仅当来源是不同页面路径时显示返回按钮，避免同页死循环或把访客误导到后台登录页
+            if (refUrl.origin + refUrl.pathname !== curUrl.origin + curUrl.pathname) {
+                backBtn.href = refUrl.href;
+                backBtn.classList.remove('d-none');
             }
-        });
+        } catch (e) {}
     })();
 </script>
